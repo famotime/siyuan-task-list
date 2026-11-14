@@ -1,7 +1,13 @@
 /**
  * 插件配置定义与规范化校验。
  */
-import type { DocSortMode, PathFavorite, ScopeSelection } from "@/data/types"
+import type {
+  DocSortMode,
+  PathFavorite,
+  ScopeSelection,
+  StatusFilter,
+  TaskStatus,
+} from "@/data/types"
 
 export const STORAGE_NAME = "config.json"
 export const DOCK_TYPE = "tasklist-dock"
@@ -11,6 +17,8 @@ export interface TaskListConfig {
   limit: number
   /** 上次使用的汇总范围 */
   scope: ScopeSelection
+  /** 上次使用的任务状态筛选（全部/待办/进行中/已完成/已取消等） */
+  statusFilter?: StatusFilter
   /** 是否以标题作为分组层（false = 任务平铺到文档层） */
   showHeadings: boolean
   /** 作为分组层展示的标题层级（1-6 子集） */
@@ -32,6 +40,7 @@ export interface TaskListConfig {
 export const DEFAULT_CONFIG: Readonly<TaskListConfig> = Object.freeze({
   limit: 2000,
   scope: { mode: "activeDoc" as const, includeLinked: false },
+  statusFilter: "all" as const,
   showHeadings: true,
   headingLevels: [1, 2, 3, 4, 5, 6],
   foldedKeys: [],
@@ -54,6 +63,7 @@ export function sanitizeConfig(
   const result: TaskListConfig = {
     ...base,
     scope: { ...base.scope },
+    statusFilter: base.statusFilter ?? "all",
     headingLevels: [...base.headingLevels],
     foldedKeys: [...base.foldedKeys],
     favorites: [...base.favorites],
@@ -67,8 +77,36 @@ export function sanitizeConfig(
     result.limit = Math.min(Math.floor(saved.limit), 100000)
   }
 
-  if (saved.scope && typeof saved.scope === "object" && saved.scope.mode) {
+  const VALID_SCOPE_MODES = new Set(["activeDoc", "path", "notebook", "all"])
+  if (saved.scope && typeof saved.scope === "object" && VALID_SCOPE_MODES.has(saved.scope.mode)) {
     result.scope = { ...saved.scope }
+  }
+
+  const VALID_TASK_STATUSES = new Set(["all", "todo", "doing", "done", "canceled", "custom"])
+  if (typeof saved.statusFilter === "string" && saved.statusFilter.length > 0) {
+    result.statusFilter = saved.statusFilter as StatusFilter
+  } else if (Array.isArray(saved.statusFilter)) {
+    const validArray = saved.statusFilter.filter(
+      (s: any) => typeof s === "string" && VALID_TASK_STATUSES.has(s),
+    ) as TaskStatus[]
+    if (validArray.length > 0) {
+      result.statusFilter = validArray
+    }
+  } else if (
+    saved.statusFilter
+    && typeof saved.statusFilter === "object"
+    && Array.isArray(saved.statusFilter.statuses)
+  ) {
+    const validStatuses = saved.statusFilter.statuses.filter(
+      (s: any) => typeof s === "string" && VALID_TASK_STATUSES.has(s),
+    ) as TaskStatus[]
+    if (validStatuses.length > 0) {
+      const cfg: any = { statuses: validStatuses }
+      if (Array.isArray(saved.statusFilter.customMarkers)) {
+        cfg.customMarkers = saved.statusFilter.customMarkers.filter((m: any) => typeof m === "string")
+      }
+      result.statusFilter = cfg
+    }
   }
 
   if (typeof saved.showHeadings === "boolean") {

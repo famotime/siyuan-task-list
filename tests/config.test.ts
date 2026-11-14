@@ -67,6 +67,7 @@ describe("src/config.ts", () => {
     it("should safely merge scope and boolean flags", () => {
       const config = sanitizeConfig({
         scope: { mode: "notebook", box: "nb-1" },
+        statusFilter: "todo",
         showHeadings: false,
         sortTodoFirst: true,
         countUnfinished: true,
@@ -76,12 +77,28 @@ describe("src/config.ts", () => {
       })
       expect(config.scope.mode).toBe("notebook")
       expect(config.scope.box).toBe("nb-1")
+      expect(config.statusFilter).toBe("todo")
       expect(config.showHeadings).toBe(false)
       expect(config.sortTodoFirst).toBe(true)
       expect(config.countUnfinished).toBe(true)
       expect(config.clickStatusMenu).toBe(true)
       expect(config.foldedKeys).toEqual(["k1", "k2"])
       expect(config.docSort).toBe("title-desc")
+    })
+
+    it("should sanitize valid statusFilter variants and fallback when invalid", () => {
+      expect(sanitizeConfig({ statusFilter: "done" }).statusFilter).toBe("done")
+      expect(sanitizeConfig({ statusFilter: ["todo", "doing"] }).statusFilter).toEqual(["todo", "doing"])
+      expect(
+        sanitizeConfig({ statusFilter: { statuses: ["todo"], customMarkers: ["[!]"] } }).statusFilter,
+      ).toEqual({ statuses: ["todo"], customMarkers: ["[!]"] })
+      expect(sanitizeConfig({ statusFilter: 123 as any }).statusFilter).toBe("all")
+      expect(sanitizeConfig({ statusFilter: "" as any }).statusFilter).toBe("all")
+    })
+
+    it("should ignore invalid scope mode", () => {
+      const config = sanitizeConfig({ scope: { mode: "invalidMode" as any } })
+      expect(config.scope.mode).toBe("activeDoc")
     })
 
     it("should fallback docSort to default when invalid", () => {

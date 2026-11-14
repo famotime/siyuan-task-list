@@ -132,7 +132,7 @@ const plugin = usePlugin()
 const i18n = plugin.i18n
 
 const scope = ref<ScopeSelection>({ ...plugin.config.scope })
-const statusFilter = ref<StatusFilter>("all")
+const statusFilter = ref<StatusFilter>(plugin.config.statusFilter ?? "all")
 const keyword = ref("")
 const notebooks = ref<{ id: string, name: string }[]>([])
 const favorites = ref<PathFavorite[]>([])
@@ -524,6 +524,7 @@ onMounted(async () => {
   // 面板挂载可能早于插件 onload 的配置加载完成，先等待再初始化范围与视图状态
   await (plugin as any).readyPromise?.catch?.(() => {})
   scope.value = { ...plugin.config.scope }
+  statusFilter.value = plugin.config.statusFilter ?? "all"
   showHeadings.value = plugin.config.showHeadings !== false
   headingLevels.value = Array.isArray(plugin.config.headingLevels) && plugin.config.headingLevels.length > 0
     ? [...plugin.config.headingLevels]
@@ -543,6 +544,7 @@ onMounted(async () => {
   } catch {
     notebooks.value = []
   }
+  await validateAndCalibrateScope()
   refresh()
 })
 
@@ -552,9 +554,13 @@ onUnmounted(() => {
     (plugin as any).onConfigUpdated = undefined
   }
   clearTimeout(debounceTimer)
-  clearTimeout(saveTimer)
+  if (saveTimer) {
+    flushScopeAndStatusSave()
+  }
   clearTimeout(confirmTimer)
-  clearTimeout(viewSaveTimer)
+  if (viewSaveTimer) {
+    flushViewSave()
+  }
   if (debounceWriteTimer) {
     clearTimeout(debounceWriteTimer)
     void flushPendingWrites()
@@ -564,14 +570,91 @@ onUnmounted(() => {
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let viewSaveTimer: ReturnType<typeof setTimeout> | undefined
 
+function flushScopeAndStatusSave() {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+  }
+  plugin.config.scope = { ...scope.value }
+  plugin.config.statusFilter = statusFilter.value
+  plugin.saveConfig()
+}
+
+function scheduleScopeAndStatusSave(delay = 800) {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    flushScopeAndStatusSave()
+  }, delay)
+}
+
+function flushViewSave() {
+  if (viewSaveTimer) {
+    clearTimeout(viewSaveTimer)
+    viewSaveTimer = undefined
+  }
+  plugin.config.showHeadings = showHeadings.value
+  plugin.config.headingLevels = [...headingLevels.value]
+  plugin.config.foldedKeys = [...folded.value]
+  plugin.config.docSort = docSort.value
+  plugin.saveConfig()
+}
+
+/**
+ * 校验已持久化的范围是否依然有效。
+ * 若笔记本已被关闭/删除，或路径文档已被删除，则自动降级为「当前文档」模式（保留状态过滤）。
+ * 若文档存在但路径或笔记本已变更（如移动/重命名），静默校准为最新信息。
+ */
+async function validateAndCalibrateScope(): Promise<void> {
+  if (scope.value.mode === "notebook") {
+    const boxValid = scope.value.box ? notebooks.value.some((nb) => nb.id === scope.value.box) : false
+    if (!boxValid) {
+      scope.value = {
+        mode: "activeDoc",
+        includeLinked: scope.value.includeLinked ?? false,
+      }
+    }
+  } else if (scope.value.mode === "path") {
+    const boxValid = scope.value.box ? notebooks.value.some((nb) => nb.id === scope.value.box) : false
+    let docValid = false
+    if (boxValid && scope.value.docId) {
+      try {
+        const rows = await sql(
+          `SELECT id, box, path, hpath FROM blocks WHERE id='${esc(scope.value.docId)}' AND type='d' LIMIT 1`,
+        )
+        if (rows && rows.length > 0) {
+          docValid = true
+          const row = rows[0]
+          if (row.path !== scope.value.path || row.hpath !== scope.value.hpath || row.box !== scope.value.box) {
+            scope.value = {
+              ...scope.value,
+              box: row.box,
+              path: row.path,
+              hpath: row.hpath,
+            }
+          }
+        }
+      } catch {
+        docValid = false
+      }
+    }
+    if (!boxValid || !docValid) {
+      scope.value = {
+        mode: "activeDoc",
+        includeLinked: scope.value.includeLinked ?? false,
+      }
+    }
+  }
+}
+
 // 用户改动范围时：防抖刷新 + 防抖持久化（refresh 路径绝不写盘）
 watch(scope, () => {
   scheduleRefresh(100)
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    plugin.config.scope = { ...scope.value }
-    plugin.saveConfig()
-  }, 800)
+  scheduleScopeAndStatusSave(800)
+}, { deep: true })
+
+// 任务状态筛选改动：防抖持久化（视图由 computed groups 自动重算，无需 refresh 读库）
+watch(statusFilter, () => {
+  scheduleScopeAndStatusSave(600)
 }, { deep: true })
 
 // 视图状态（标题层级开关 / 折叠态 / 文档排序）改动：防抖持久化。几个 ref 均以整体替换
@@ -579,11 +662,7 @@ watch(scope, () => {
 watch([showHeadings, headingLevels, folded, docSort], () => {
   clearTimeout(viewSaveTimer)
   viewSaveTimer = setTimeout(() => {
-    plugin.config.showHeadings = showHeadings.value
-    plugin.config.headingLevels = [...headingLevels.value]
-    plugin.config.foldedKeys = [...folded.value]
-    plugin.config.docSort = docSort.value
-    plugin.saveConfig()
+    flushViewSave()
   }, 600)
 })
 
