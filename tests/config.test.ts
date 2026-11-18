@@ -61,6 +61,65 @@ describe("src/config.ts", () => {
       expect(config.favorites).toHaveLength(1)
       expect(config.favorites[0].id).toBe("fav-1")
     })
+
+    it("should deep-sanitize favorite fields and fall back to defaults", () => {
+      const config = sanitizeConfig({
+        favorites: [
+          {
+            id: "fav-1",
+            docId: "doc-1",
+            box: 123,
+            status: "doing",
+            showHeadings: "no",
+            headingLevels: [9, 2, 2, "x"],
+            createdAt: "yesterday",
+          },
+        ],
+      })
+      // 部分合法的层级保留合法项（与顶层 headingLevels 语义一致）
+      expect(config.favorites[0]).toEqual({
+        id: "fav-1",
+        docId: "doc-1",
+        box: "",
+        path: "",
+        hpath: "",
+        title: "",
+        includeSubdocs: false,
+        includeLinked: false,
+        status: "all",
+        showHeadings: true,
+        headingLevels: [2],
+        createdAt: 0,
+      })
+    })
+
+    it("should keep valid favorite fields intact", () => {
+      const config = sanitizeConfig({
+        favorites: [
+          {
+            id: "fav-1",
+            docId: "doc-1",
+            box: "b",
+            path: "/p",
+            hpath: "/h",
+            title: "T",
+            includeSubdocs: true,
+            status: { types: ["todo"], customMarkers: ["!"] },
+            showHeadings: false,
+            headingLevels: [3, 1],
+            createdAt: 1000,
+          },
+        ],
+      })
+      expect(config.favorites[0]).toMatchObject({
+        box: "b",
+        path: "/p",
+        status: { types: ["todo"], customMarkers: ["!"] },
+        showHeadings: false,
+        headingLevels: [1, 3],
+        createdAt: 1000,
+      })
+    })
   })
 
   describe("scope and flags", () => {

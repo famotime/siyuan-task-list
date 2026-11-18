@@ -9,9 +9,7 @@ import {
   isTaskInProgress,
   isTaskTodo,
   isValidTaskMarker,
-  markerForStatus,
   matchTaskStatus,
-  normalizeStatusFilter,
   parseTaskLine,
   parseTaskMarker,
   resolveTaskStatus,
@@ -145,22 +143,6 @@ describe("src/data/status.ts", () => {
     })
   })
 
-  describe("markerForStatus", () => {
-    it("should return 'x' for done and ' ' for open (boolean overload)", () => {
-      expect(markerForStatus(true)).toBe("x")
-      expect(markerForStatus(false)).toBe(" ")
-    })
-
-    it("should return correct marker for TaskStatus enum", () => {
-      expect(markerForStatus("todo")).toBe(" ")
-      expect(markerForStatus("in_progress")).toBe("/")
-      expect(markerForStatus("done")).toBe("x")
-      expect(markerForStatus("canceled")).toBe("-")
-      expect(markerForStatus("custom", "?")).toBe("?")
-      expect(markerForStatus("custom")).toBe("!")
-    })
-  })
-
   describe("normalizeStatusFilter & matchTaskStatus", () => {
     it("should match 'all' preset to any status", () => {
       expect(matchTaskStatus({ status: "todo", marker: " " }, "all")).toBe(true)
@@ -233,7 +215,7 @@ describe("src/data/status.ts", () => {
     })
   })
 
-  describe("UNFINISHED_TASK_STATUSES & formatStatusFilterLabel", () => {
+  describe("uNFINISHED_TASK_STATUSES & formatStatusFilterLabel", () => {
     it("should include canceled in UNFINISHED_TASK_STATUSES", () => {
       expect(UNFINISHED_TASK_STATUSES).toEqual([
         "todo",

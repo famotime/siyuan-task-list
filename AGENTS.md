@@ -21,6 +21,9 @@
 # 运行全量自动化单元测试
 pnpm test
 
+# 运行 ESLint 检查（src 与 tests）
+pnpm lint
+
 # 运行 TypeScript 类型检查
 pnpm typecheck
 
@@ -50,5 +53,5 @@ pnpm dev
 - `src/state/`: 无 DOM 状态控制层（`markerWrites.ts`：任务勾选乐观更新/防抖落盘/失败回滚状态机）。
 - `src/utils/`: 通用纯函数工具库（`html.ts`, `text.ts`, `favorite.ts`, `tree.ts`, `sql.ts`）。
 - `src/components/task-panel/`: Vue 3 任务面板组件（`ScopeBar.vue`, `FilterBar.vue`, `TaskTree.vue`, `TaskRow.vue`，及 `scope/` 子面板、`filter/StatusFilterSelect.vue`、`TaskStatusMenu.vue`、`history/HistoryList.vue` 与 `scope/useDocList.ts`）；共享图标常量收口于 `src/components/_shared/icons.ts`。
-- `tests/`: Vitest 自动化单元测试套件（15 个测试文件，170 个测试用例）。
+- `tests/`: Vitest 自动化单元测试套件（15 个测试文件，173 个测试用例）。
 - 详尽架构说明参见 [docs/project-structure.md](file:///d:/MyCodingProjects/siyuan-task-list/docs/project-structure.md)。

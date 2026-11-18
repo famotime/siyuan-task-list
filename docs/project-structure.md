@@ -61,7 +61,7 @@ graph TD
 ### 2.2 领域与数据层 (`src/data/`)
 
 - `src/data/types.ts`：领域核心类型定义（`TaskItem`, `HeadingNode`, `TaskGroup`, `ScopeSelection`, `PathFavorite`, `StatusFilter` 等）。
-- `src/data/status.ts`：任务标记解析纯函数（`parseTaskLine`, `parseTaskMarker`, `isTaskDone`, `markerForStatus`）。
+- `src/data/status.ts`：任务标记解析纯函数（`parseTaskLine`, `parseTaskMarker`, `isTaskDone`）与状态筛选规范化/匹配（`normalizeStatusFilter`, `matchTaskStatus`）。
 - `src/data/hpath.ts`：文档可读路径（hpath）解析纯函数（`splitHpath`, `hpathLeaf`, `docDepth`, `docParentOf`），供数据层与组件层共用。
 - `src/data/heading.ts`：沿 `parent_id` 祖先链回溯并结合文档大纲计算层级顺序（`resolveHeadingPaths`, `levelOf`）。
 - `src/data/order.ts`：获取块在文档中的 AST 绝对文档序（`resolveDocBlockOrders`），支持 Kramdown 降级兜底。
@@ -105,7 +105,7 @@ graph TD
 
 ## 3. 测试架构与测试套件 (`tests/`)
 
-项目采用 [Vitest](https://vitest.dev/) 构建全量自动化单元测试体系，测试套件位于 `tests/`（15 个测试文件，170 个测试用例）：
+项目采用 [Vitest](https://vitest.dev/) 构建全量自动化单元测试体系，测试套件位于 `tests/`（15 个测试文件，173 个测试用例）：
 
 | 测试文件 | 覆盖模块 | 测试要点 |
 | :--- | :--- | :--- |

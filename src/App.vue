@@ -48,6 +48,12 @@
           {{ truncatedText }}
         </div>
         <div
+          v-if="scopeNoticeText"
+          class="tl-truncated"
+        >
+          {{ scopeNoticeText }}
+        </div>
+        <div
           v-if="groups.length === 0"
           class="tl-placeholder"
         >
@@ -98,9 +104,9 @@ import {
   pushMsg,
   updateTaskListItemMarker,
 } from "@/api"
-import { normalizeExcludePaths, fetchDocBlockInfo } from "@/data/scope"
+import { normalizeExcludePaths, fetchDocBlockInfo, type ScopeNoticeCode } from "@/data/scope"
 import { addHistoryRecord, markHistoryUndone, sanitizeHistory } from "@/data/history"
-import { MarkerWriteController } from "@/state/markerWrites"
+import { MarkerWriteController, type MarkerWriteTaskRef } from "@/state/markerWrites"
 import {
   extractCustomMarkers,
 } from "@/data/status"
@@ -177,48 +183,26 @@ const truncatedText = computed(() =>
   (i18n.truncated || "").replace("${n}", String(plugin.config.limit)),
 )
 
+/** 范围枚举层（子文档/链接文档）命中上限的提示文案 */
+const scopeNotices = computed<ScopeNoticeCode[]>(() => collection.value?.scopeNotices ?? [])
+const scopeNoticeText = computed(() =>
+  scopeNotices.value
+    .map((code) => (i18n as Record<string, string>)[code] || "")
+    .filter(Boolean)
+    .join(" · "),
+)
+
 /** 文档级排除按钮的显示条件：排除谓词仅在 notebook / all 档下推到查询 */
 const canExclude = computed(() =>
   scope.value.mode === "notebook" || scope.value.mode === "all",
 )
 
-async function refresh() {
-  loading.value = true
-  errorMessage.value = ""
-  try {
-    const sel: ScopeSelection = { ...scope.value }
-    if (sel.mode === "activeDoc") {
-      // 当前文档档在查询时解析活动编辑器，不回写 scope（避免与 watch 死循环）
-      sel.docId = getActiveEditor()?.protyle?.block?.rootID || undefined
-      resolvedDocId.value = sel.docId ?? ""
-    }
-    collection.value = await collectTasks(sel, plugin.config.limit)
-    truncated.value = collection.value.truncated
-    // 索引延迟窗口保护：刷新后短时保留刚写回的勾选状态与尚未落盘的前台修改
-    markerWrites.retainOnRefresh(collection.value.tasks)
-    // 注意：refresh 内严禁写插件存储——每次写盘都会触发内核存储变更广播，
-    // 极易与面板刷新形成自激励循环（范围持久化仅在 scope watch 中防抖执行）
-  } catch (error: any) {
-    errorMessage.value = (i18n.queryFailed || "Query failed: ${msg}").replace(
-      "${msg}",
-      error?.message ?? String(error),
-    )
-  } finally {
-    loading.value = false
-  }
-}
+// ---------- 任务勾选写回状态机（乐观更新/防抖落盘/回滚，见 src/state/markerWrites.ts） ----------
 
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
 let confirmTimer: ReturnType<typeof setTimeout> | undefined
-
-function scheduleRefresh(delay = 500) {
-  clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => {
-    refresh()
-  }, delay)
-}
-
-// ---------- 任务勾选写回状态机（乐观更新/防抖落盘/回滚，见 src/state/markerWrites.ts） ----------
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+let viewSaveTimer: ReturnType<typeof setTimeout> | undefined
 
 const markerWrites = new MarkerWriteController({
   // 单项走单条写回、多项走批量写回；写回失败必须抛出（区别于 request 的静默 null）以触发回滚
@@ -255,7 +239,40 @@ const markerWrites = new MarkerWriteController({
   },
 })
 
-function onUpdateMarker(task: TaskItem, newMarker: string) {
+async function refresh() {
+  loading.value = true
+  errorMessage.value = ""
+  try {
+    const sel: ScopeSelection = { ...scope.value }
+    if (sel.mode === "activeDoc") {
+      // 当前文档档在查询时解析活动编辑器，不回写 scope（避免与 watch 死循环）
+      sel.docId = getActiveEditor()?.protyle?.block?.rootID || undefined
+      resolvedDocId.value = sel.docId ?? ""
+    }
+    collection.value = await collectTasks(sel, plugin.config.limit)
+    truncated.value = collection.value.truncated
+    // 索引延迟窗口保护：刷新后短时保留刚写回的勾选状态与尚未落盘的前台修改
+    markerWrites.retainOnRefresh(collection.value.tasks)
+    // 注意：refresh 内严禁写插件存储——每次写盘都会触发内核存储变更广播，
+    // 极易与面板刷新形成自激励循环（范围持久化仅在 scope watch 中防抖执行）
+  } catch (error: any) {
+    errorMessage.value = (i18n.queryFailed || "Query failed: ${msg}").replace(
+      "${msg}",
+      error?.message ?? String(error),
+    )
+  } finally {
+    loading.value = false
+  }
+}
+
+function scheduleRefresh(delay = 500) {
+  clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => {
+    refresh()
+  }, delay)
+}
+
+function onUpdateMarker(task: MarkerWriteTaskRef, newMarker: string) {
   markerWrites.apply(task, newMarker)
 }
 
@@ -303,18 +320,25 @@ async function onUndoHistory(item: TaskHistoryItem) {
     return
   }
   try {
+    // 统一走写回状态机：任务不在当前集合时构造轻量 ref，
+    // 保证乐观写回、历史记录与确认刷新调度行为一致
     const currentTask = collection.value?.tasks.find((t) => t.id === item.taskId)
-    if (currentTask) {
-      await onUpdateMarker(currentTask, item.fromMarker)
-    } else {
-      await updateTaskListItemMarker(item.taskId, item.fromMarker)
+    const taskRef: MarkerWriteTaskRef = currentTask ?? {
+      id: item.taskId,
+      marker: item.toMarker,
+      done: item.toStatus === "done",
+      status: item.toStatus,
+      rootId: item.rootId ?? "",
+      hpath: item.docTitle ?? "",
+      content: item.content,
     }
+    onUpdateMarker(taskRef, item.fromMarker)
     historyList.value = markHistoryUndone(historyList.value, item.id)
     await saveHistory()
     pushMsg(i18n.undoSuccess || "已还原任务状态", 3000)
   } catch (err: any) {
     pushErrMsg(
-      (i18n.undoFailed || "还原任务状态失败") + ": " + (err?.message ?? String(err)),
+      `${i18n.undoFailed || "还原任务状态失败"}: ${err?.message ?? String(err)}`,
       4000,
     )
   }
@@ -410,9 +434,6 @@ onUnmounted(() => {
     void markerWrites.flush()
   }
 })
-
-let saveTimer: ReturnType<typeof setTimeout> | undefined
-let viewSaveTimer: ReturnType<typeof setTimeout> | undefined
 
 function flushScopeAndStatusSave() {
   if (saveTimer) {
@@ -551,8 +572,8 @@ function onExcludeDoc(group: TaskGroup) {
   }
   const nbName
     = (group.box ? notebooks.value.find((nb) => nb.id === group.box)?.name : "")
-    || (scope.value.mode === "notebook" && scope.value.box ? notebooks.value.find((nb) => nb.id === scope.value.box)?.name : "")
-    || ""
+      || (scope.value.mode === "notebook" && scope.value.box ? notebooks.value.find((nb) => nb.id === scope.value.box)?.name : "")
+      || ""
   const fullPath = nbName ? `/${nbName}${hpath}` : hpath
 
   scope.value = {

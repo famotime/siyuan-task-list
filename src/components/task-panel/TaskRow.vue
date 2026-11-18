@@ -76,6 +76,7 @@
 import { computed, ref } from "vue"
 import { openInputDialog } from "siyuan"
 import type { TaskItem } from "@/data/types"
+import { pushErrMsg } from "@/api"
 import TlIcon from "@/components/_shared/TlIcon.vue"
 import TaskStatusMenu from "@/components/task-panel/TaskStatusMenu.vue"
 import { isValidTaskMarker } from "@/data/status"
@@ -148,6 +149,7 @@ function onSelectCustom() {
       onConfirm: (value, dialog) => {
         const next = (value || "").trim()
         if (!isValidTaskMarker(next)) {
+          pushErrMsg(i18n.customStatusInvalid || "请输入单个 ASCII 可见字符作为任务标记（不能为 [ 或 ]）", 3000)
           return
         }
         emit("updateMarker", props.task, next)
@@ -155,9 +157,17 @@ function onSelectCustom() {
       },
     })
   } else {
+    // 兜底路径：宿主无 openInputDialog 时的降级输入，有意使用 window.prompt（豁免 no-alert）
+    // eslint-disable-next-line no-alert
     const input = window.prompt(i18n.customStatusInputTitle || "自定义任务状态", current || "!")
-    if (input && isValidTaskMarker(input.trim())) {
-      emit("updateMarker", props.task, input.trim())
+    if (input === null) {
+      return
+    }
+    const next = input.trim()
+    if (isValidTaskMarker(next)) {
+      emit("updateMarker", props.task, next)
+    } else {
+      pushErrMsg(i18n.customStatusInvalid || "请输入单个 ASCII 可见字符作为任务标记（不能为 [ 或 ]）", 3000)
     }
   }
 }

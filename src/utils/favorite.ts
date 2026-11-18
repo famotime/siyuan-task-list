@@ -69,9 +69,9 @@ export function createDefaultDocFavorite(params: {
 }): PathFavorite {
   const leafTitle
     = params.hpath.replace(/^\/+/, "").split("/").filter(Boolean).pop()
-    || params.title
-    || params.untitledLabel
-    || "未命名文档"
+      || params.title
+      || params.untitledLabel
+      || "未命名文档"
 
   return {
     id: `fav-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,

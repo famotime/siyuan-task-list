@@ -20,7 +20,7 @@
         >
           <div
             class="tl-fav-item__title"
-            :class="{ 'ariaLabel': Boolean(fav.hpath) }"
+            :class="{ ariaLabel: Boolean(fav.hpath) }"
             :aria-label="fav.hpath"
             :title="fav.hpath"
           >

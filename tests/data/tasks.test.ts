@@ -3,10 +3,10 @@ import {
   buildAndSortTaskTree,
   buildTaskGroups,
   collectTasks,
-  filterTasks,
   filterTasksByKeyword,
   filterTasksByStatus,
   sortDocEntries,
+  type StatusFilter,
 } from "@/data/tasks"
 import type { DocMeta, TaskItem } from "@/data/types"
 import * as api from "@/api"
@@ -156,22 +156,25 @@ describe("src/data/tasks.ts", () => {
       expect(filterTasksByStatus(diverseTasks, { types: ["custom"], customMarkers: ["!"] }).map((t) => t.id)).toEqual(["d5"])
     })
 
-    it("filterTasks should combine keyword and status", () => {
-      expect(filterTasks(tasks, "todo", "buy")).toHaveLength(1)
-      expect(filterTasks(tasks, "done", "buy")).toHaveLength(1)
-      expect(filterTasks(tasks, "done", "milk")).toHaveLength(0)
+    it("keyword and status should compose when applied in order", () => {
+      const combined = (status: StatusFilter, kw: string) =>
+        filterTasksByStatus(filterTasksByKeyword(tasks, kw), status)
+      expect(combined("todo", "buy")).toHaveLength(1)
+      expect(combined("done", "buy")).toHaveLength(1)
+      expect(combined("done", "milk")).toHaveLength(0)
     })
 
-    it("filterTasks should apply status filter to retained descendants", () => {
+    it("status filter should apply to retained descendants after keyword filter", () => {
       const tree: TaskItem[] = [
         createMockTask({ id: "p1", content: "导航栏设计", parentTaskId: null }),
         createMockTask({ id: "c1", content: "移动端折叠菜单", done: true, parentTaskId: "p1" }),
         createMockTask({ id: "c2", content: "桌面端多级下拉", parentTaskId: "p1" }),
       ]
+      const keywordFiltered = filterTasksByKeyword(tree, "设计")
 
       // 状态筛选照常作用于随父保留的后代：未完成下隐藏已完成子任务
-      expect(filterTasks(tree, "todo", "设计").map((t) => t.id)).toEqual(["p1", "c2"])
-      expect(filterTasks(tree, "done", "设计").map((t) => t.id)).toEqual(["c1"])
+      expect(filterTasksByStatus(keywordFiltered, "todo").map((t) => t.id)).toEqual(["p1", "c2"])
+      expect(filterTasksByStatus(keywordFiltered, "done").map((t) => t.id)).toEqual(["c1"])
     })
   })
 

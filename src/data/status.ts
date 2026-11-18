@@ -91,28 +91,6 @@ export function isValidTaskMarker(marker: string): boolean {
   return code >= 32 && code <= 126
 }
 
-/** 写回用标记值：支持 boolean (兼容历史用法) 与 TaskStatus 枚举 */
-export function markerForStatus(
-  statusOrDone: TaskStatus | boolean,
-  customMarker?: string,
-): string {
-  if (typeof statusOrDone === "boolean") {
-    return statusOrDone ? "x" : " "
-  }
-  switch (statusOrDone) {
-    case "done":
-      return "x"
-    case "in_progress":
-      return "/"
-    case "canceled":
-      return "-"
-    case "todo":
-      return " "
-    case "custom":
-      return customMarker && isValidTaskMarker(customMarker) ? customMarker : "!"
-  }
-}
-
 /** 全部状态类型列表 */
 export const ALL_TASK_STATUSES: readonly TaskStatus[] = Object.freeze([
   "todo",

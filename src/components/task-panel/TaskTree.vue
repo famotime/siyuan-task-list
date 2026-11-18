@@ -34,7 +34,7 @@
           class="tl-group__title"
           :class="[
             titleClass(group),
-            { 'ariaLabel': group.kind === 'doc' && group.hpath },
+            { ariaLabel: group.kind === 'doc' && group.hpath },
           ]"
           :aria-label="group.kind === 'doc' ? group.hpath : undefined"
         >
@@ -42,7 +42,7 @@
         </span>
         <span
           class="tl-pill"
-          :class="'tl-pill--' + group.kind"
+          :class="`tl-pill--${group.kind}`"
         >{{ pillText(group) }}</span>
         <span
           class="tl-group__count ariaLabel"
@@ -268,7 +268,7 @@ function titleClass(group: TaskGroup): string {
     return "tl-title--doc"
   }
   if (group.kind === "heading") {
-    return "tl-title--h" + group.level
+    return `tl-title--h${group.level}`
   }
   return "tl-title--notebook"
 }

@@ -12,7 +12,7 @@ const CHUNK_DOCS = 20
 const CHUNK_LISTS = 50
 
 /** 思源块 ID：14 位时间戳 + "-" + 7 位随机后缀 */
-const BLOCK_ID_RE = /[0-9]{14}-[0-9a-z]{7}/g
+const BLOCK_ID_RE = /\d{14}-[0-9a-z]{7}/g
 
 /**
  * 解析文档内所有块的绝对文档序。
@@ -95,9 +95,8 @@ export async function resolveListChildOrder(
     }
     for (const [id, kramdown] of entries) {
       const order = new Map<string, number>()
-      let matched: RegExpExecArray | null
-      const re = new RegExp(BLOCK_ID_RE)
-      while ((matched = re.exec(kramdown)) !== null) {
+      // matchAll 以独立迭代器持有 lastIndex，无需每次 new RegExp 重置共享正则状态
+      for (const matched of kramdown.matchAll(BLOCK_ID_RE)) {
         if (!order.has(matched[0])) {
           order.set(matched[0], order.size)
         }

@@ -75,7 +75,7 @@
             'tl-doc-item--kb': i === excludeKbIndex,
             'tl-doc-item--excluded': isDocExcluded(doc),
           }"
-          :style="{ paddingLeft: (8 + docDepth(doc) * 14) + 'px' }"
+          :style="{ paddingLeft: `${8 + docDepth(doc) * 14}px` }"
           @click="pickExcludeDoc(doc)"
           @mousemove="excludeKbIndex = -1"
         >
@@ -102,13 +102,19 @@
         >
           {{ i18n.noMatchedDoc }}
         </div>
+        <div
+          v-if="excludeListHint"
+          class="tl-scope-pop__empty"
+        >
+          {{ excludeListHint }}
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue"
+import { computed, ref, watch } from "vue"
 import TlIcon from "@/components/_shared/TlIcon.vue"
 import { FILE_TEXT_PATH } from "@/components/_shared/icons"
 import { useDocList } from "@/components/task-panel/scope/useDocList"
@@ -151,8 +157,21 @@ const activeExcludeBox = computed(() => {
 const {
   loading: loadingExcludeDocs,
   load: loadExcludeDocs,
+  filteredDocs: filteredExcludeDocs,
   visibleDocs: visibleExcludeDocs,
+  sourceTruncated: excludeSourceTruncated,
 } = useDocList(() => activeExcludeBox.value, excludeDocFilter)
+
+/** 截断提示：笔记本文档数命中查询上限 > 展示层 300 条截断 */
+const excludeListHint = computed(() => {
+  if (excludeSourceTruncated.value) {
+    return i18n.docSourceTruncated || "笔记本文档数已达 2000 上限，结果可能不完整"
+  }
+  if (filteredExcludeDocs.value.length > visibleExcludeDocs.value.length) {
+    return i18n.docListTruncated || "仅显示前 300 条，请输入关键词缩小范围"
+  }
+  return ""
+})
 
 function onExcludePickBoxChange(event: Event) {
   excludePickBox.value = (event.target as HTMLSelectElement).value

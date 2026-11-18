@@ -26,6 +26,12 @@ function subdocPrefix(path: string): string {
 
 export const TASK_QUERY_COLUMNS = "id, parent_id, root_id, box, path, hpath, content, markdown, updated"
 
+/** 范围枚举与文档列表查询的行数上限（显式外层 LIMIT；语句自带 LIMIT 时内核 truncated 恒为 false，需按行数启发式感知截断） */
+export const SCOPE_DOC_CAP = 2000
+
+/** 范围枚举层静默上限的提示码（UI 层映射为 i18n 文案） */
+export type ScopeNoticeCode = "subdocsTruncated" | "linkedTruncated"
+
 export interface ScopeContext {
   selection: ScopeSelection
   /** 语句外层 LIMIT（显式携带，避免内核 64 条默认截断） */
@@ -34,50 +40,64 @@ export interface ScopeContext {
   notebooks?: { id: string, name: string }[]
 }
 
-/** 解析出指定范围涉及的基准文档 id（activeDoc/path 档用于链接文档回溯） */
-export async function resolveScopeDocIds(sel: ScopeSelection): Promise<string[]> {
+export interface TaskQueryBuild {
+  stmt: string
+  /** 子文档/链接文档枚举命中上限时的提示码；空数组表示无 */
+  scopeNotices: ScopeNoticeCode[]
+}
+
+/** 解析出指定范围涉及的基准文档 id（path 档 includeLinked 时用于链接文档回溯） */
+export async function resolveScopeDocIds(sel: ScopeSelection): Promise<{ ids: string[], truncated: boolean }> {
   if (sel.mode === "activeDoc" && sel.docId) {
-    return [sel.docId]
+    return { ids: [sel.docId], truncated: false }
   }
   if (sel.mode === "path" && sel.box && sel.path) {
     const sub = sel.includeSubdocs
       ? ` OR path LIKE '${esc(subdocPrefix(sel.path))}%'`
       : ""
     const rows = await sql(
-      `SELECT id FROM blocks WHERE type='d' AND box='${esc(sel.box)}' AND (path='${esc(sel.path)}'${sub}) LIMIT ${sel.includeSubdocs ? 2000 : 1}`,
+      `SELECT id FROM blocks WHERE type='d' AND box='${esc(sel.box)}' AND (path='${esc(sel.path)}'${sub}) LIMIT ${sel.includeSubdocs ? SCOPE_DOC_CAP : 1}`,
     )
-    return rows.map((row: any) => row.id as string)
+    return {
+      ids: rows.map((row: any) => row.id as string),
+      truncated: Boolean(sel.includeSubdocs) && rows.length >= SCOPE_DOC_CAP,
+    }
   }
-  return []
+  return { ids: [], truncated: false }
 }
 
 /** 链接文档：出链目标文档（一层、去重、排除范围自身） */
-export async function resolveLinkedDocIds(baseDocIds: string[]): Promise<string[]> {
+export async function resolveLinkedDocIds(baseDocIds: string[]): Promise<{ ids: string[], truncated: boolean }> {
   if (baseDocIds.length === 0) {
-    return []
+    return { ids: [], truncated: false }
   }
   const chunks = chunk(baseDocIds)
   const linked = new Set<string>()
   const baseSet = new Set(baseDocIds)
+  let truncated = false
   for (const ids of chunks) {
     // join blocks 限定目标必须真实存在且为文档块
     const rows = await sql(
       `SELECT DISTINCT r.def_block_root_id AS id FROM refs r ` +
       `JOIN blocks b ON b.id = r.def_block_root_id AND b.type='d' ` +
-      `WHERE r.root_id IN (${inList(ids)}) LIMIT 2000`,
+      `WHERE r.root_id IN (${inList(ids)}) LIMIT ${SCOPE_DOC_CAP}`,
     )
+    if (rows.length >= SCOPE_DOC_CAP) {
+      truncated = true
+    }
     for (const row of rows as any[]) {
       if (row.id && !baseSet.has(row.id)) {
         linked.add(row.id)
       }
     }
   }
-  return [...linked]
+  return { ids: [...linked], truncated }
 }
 
-/** 构造任务主查询语句 */
-export async function buildTaskQuery(ctx: ScopeContext): Promise<string> {
+/** 构造任务主查询语句，并汇报范围枚举层（子文档/链接文档）命中上限的提示码 */
+export async function buildTaskQuery(ctx: ScopeContext): Promise<TaskQueryBuild> {
   const { selection: sel, limit } = ctx
+  const scopeNotices: ScopeNoticeCode[] = []
 
   // 范围信息不完整（如路径档尚未选择文档）时，返回空结果而不是退化成全库查询
   const incomplete
@@ -85,7 +105,10 @@ export async function buildTaskQuery(ctx: ScopeContext): Promise<string> {
       || (sel.mode === "path" && (!sel.box || !sel.path))
       || (sel.mode === "notebook" && !sel.box)
   if (incomplete) {
-    return `SELECT ${TASK_QUERY_COLUMNS} FROM blocks WHERE type='i' AND subtype='t' AND 1=0 LIMIT ${limit}`
+    return {
+      stmt: `SELECT ${TASK_QUERY_COLUMNS} FROM blocks WHERE type='i' AND subtype='t' AND 1=0 LIMIT ${limit}`,
+      scopeNotices,
+    }
   }
 
   let predicate = "1=1"
@@ -100,9 +123,15 @@ export async function buildTaskQuery(ctx: ScopeContext): Promise<string> {
       parts.push(`(box='${esc(sel.box)}' AND path='${esc(sel.path)}')`)
     }
     if (sel.includeLinked) {
-      const baseIds = await resolveScopeDocIds(sel)
-      const linkedIds = await resolveLinkedDocIds(baseIds)
-      for (const ids of chunk(linkedIds)) {
+      const base = await resolveScopeDocIds(sel)
+      if (base.truncated) {
+        scopeNotices.push("subdocsTruncated")
+      }
+      const linked = await resolveLinkedDocIds(base.ids)
+      if (linked.truncated) {
+        scopeNotices.push("linkedTruncated")
+      }
+      for (const ids of chunk(linked.ids)) {
         parts.push(`root_id IN (${inList(ids)})`)
       }
     }
@@ -110,8 +139,11 @@ export async function buildTaskQuery(ctx: ScopeContext): Promise<string> {
   } else if (sel.mode === "activeDoc" && sel.docId) {
     const parts = [`root_id='${esc(sel.docId)}'`]
     if (sel.includeLinked) {
-      const linkedIds = await resolveLinkedDocIds([sel.docId])
-      for (const ids of chunk(linkedIds)) {
+      const linked = await resolveLinkedDocIds([sel.docId])
+      if (linked.truncated) {
+        scopeNotices.push("linkedTruncated")
+      }
+      for (const ids of chunk(linked.ids)) {
         parts.push(`root_id IN (${inList(ids)})`)
       }
     }
@@ -141,11 +173,14 @@ export async function buildTaskQuery(ctx: ScopeContext): Promise<string> {
     }
   }
 
-  return (
-    `SELECT ${TASK_QUERY_COLUMNS} FROM blocks ` +
-    `WHERE type='i' AND subtype='t' AND ${predicate} ` +
-    `ORDER BY root_id, updated LIMIT ${limit}`
-  )
+  return {
+    stmt: (
+      `SELECT ${TASK_QUERY_COLUMNS} FROM blocks ` +
+      `WHERE type='i' AND subtype='t' AND ${predicate} ` +
+      `ORDER BY root_id, updated LIMIT ${limit}`
+    ),
+    scopeNotices,
+  }
 }
 
 export interface ParsedExcludePath {
@@ -283,19 +318,20 @@ export async function queryTaskRows(stmt: string): Promise<{ rows: TaskRow[], tr
   return { rows, truncated }
 }
 
-/** 文档选择器：按 hpath 拉取笔记本内文档（拉全量构建树，上限 2000） */
-export async function listDocsOfNotebook(box: string): Promise<DocEntry[]> {
+/** 文档选择器：按 hpath 拉取笔记本内文档（拉全量构建树，上限 SCOPE_DOC_CAP） */
+export async function listDocsOfNotebook(box: string): Promise<{ docs: DocEntry[], sourceTruncated: boolean }> {
   const { rows } = await sqlWithMeta(
     `SELECT id, box, path, hpath, content FROM blocks ` +
-    `WHERE type='d' AND box='${esc(box)}' ORDER BY hpath LIMIT 2000`,
+    `WHERE type='d' AND box='${esc(box)}' ORDER BY hpath LIMIT ${SCOPE_DOC_CAP}`,
   )
-  return (rows as any[]).map((row) => ({
+  const docs = (rows as any[]).map((row) => ({
     id: row.id,
     box: row.box,
     path: row.path,
     hpath: row.hpath,
     title: row.content || row.hpath.split("/").pop() || row.hpath,
   }))
+  return { docs, sourceTruncated: docs.length >= SCOPE_DOC_CAP }
 }
 
 /** 文档根块（.sy）定位信息：范围校准、收藏回溯与标题回显共用 */

@@ -184,7 +184,11 @@ describe("src/state/markerWrites.ts", () => {
   })
 
   it("写回失败按最初 initialState 精准回滚并提示错误", async () => {
-    const h = createHarness({ persistImpl: async () => { throw new Error("boom") } })
+    const h = createHarness({
+      persistImpl: async () => {
+        throw new Error("boom")
+      },
+    })
     const copy = h.renderCopy("task-1")
     h.controller.apply(copy, "x")
     await h.flush()
@@ -204,7 +208,11 @@ describe("src/state/markerWrites.ts", () => {
   })
 
   it("防抖期间重复点击保留最初 initialState，失败回滚到最初状态", async () => {
-    const h = createHarness({ persistImpl: async () => { throw new Error("boom") } })
+    const h = createHarness({
+      persistImpl: async () => {
+        throw new Error("boom")
+      },
+    })
     const copy = h.renderCopy("task-1")
     h.controller.apply(copy, "x")
     h.controller.apply(copy, "/")

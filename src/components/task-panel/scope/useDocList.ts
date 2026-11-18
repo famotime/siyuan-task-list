@@ -11,6 +11,12 @@ import { normalizeKeyword } from "@/utils/text"
 /** 大笔记本下拉列表的展示上限（与历史实现一致） */
 const VISIBLE_DOC_CAP = 300
 
+interface NotebookDocCache {
+  docs: DocEntry[]
+  /** 笔记本文档数命中查询上限（结果可能不完整） */
+  sourceTruncated: boolean
+}
+
 /**
  * @param getBoxId 当前笔记本 id（可为响应式来源的读取函数）
  * @param keyword 关键字过滤来源 ref（命中标题或 hpath）
@@ -18,26 +24,32 @@ const VISIBLE_DOC_CAP = 300
 export function useDocList(getBoxId: () => string, keyword: Ref<string>) {
   const docs = ref<DocEntry[]>([])
   const loading = ref(false)
-  const cache = new Map<string, DocEntry[]>()
+  const sourceTruncated = ref(false)
+  const cache = new Map<string, NotebookDocCache>()
 
   /** 按当前笔记本加载文档（命中实例缓存不发请求；失败回退空列表） */
   async function load(): Promise<void> {
     const boxId = getBoxId()
     if (!boxId) {
       docs.value = []
+      sourceTruncated.value = false
       return
     }
-    if (cache.has(boxId)) {
-      docs.value = cache.get(boxId)!
+    const cached = cache.get(boxId)
+    if (cached) {
+      docs.value = cached.docs
+      sourceTruncated.value = cached.sourceTruncated
       return
     }
     loading.value = true
     try {
-      const loaded = await listDocsOfNotebook(boxId)
-      cache.set(boxId, loaded)
+      const { docs: loaded, sourceTruncated: truncated } = await listDocsOfNotebook(boxId)
+      cache.set(boxId, { docs: loaded, sourceTruncated: truncated })
       docs.value = loaded
+      sourceTruncated.value = truncated
     } catch {
       docs.value = []
+      sourceTruncated.value = false
     } finally {
       loading.value = false
     }
@@ -55,5 +67,5 @@ export function useDocList(getBoxId: () => string, keyword: Ref<string>) {
 
   const visibleDocs = computed(() => filteredDocs.value.slice(0, VISIBLE_DOC_CAP))
 
-  return { docs, loading, load, filteredDocs, visibleDocs }
+  return { docs, loading, sourceTruncated, load, filteredDocs, visibleDocs }
 }

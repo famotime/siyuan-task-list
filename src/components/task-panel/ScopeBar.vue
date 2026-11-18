@@ -4,7 +4,7 @@
       ref="chipRef"
       type="button"
       class="tl-chip"
-      :class="{ 'ariaLabel': modelValue.mode === 'path' && Boolean(modelValue.hpath) }"
+      :class="{ ariaLabel: modelValue.mode === 'path' && Boolean(modelValue.hpath) }"
       :aria-label="modelValue.mode === 'path' ? modelValue.hpath : undefined"
       @click="popoverOpen = !popoverOpen"
     >
@@ -271,7 +271,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: ScopeSelection]
   'update:docSort': [value: DocSortMode]
-  refresh: []
+  "refresh": []
   'toggle-favorite': []
   'apply-favorite': [fav: PathFavorite]
   'remove-favorite': [id: string]
@@ -334,6 +334,10 @@ const chipMain = computed(() => {
   }
 })
 
+const showLinked = computed(() =>
+  props.modelValue.mode === "path" || props.modelValue.mode === "activeDoc",
+)
+
 const chipSuffix = computed(() => {
   const parts: string[] = []
   if (props.modelValue.mode === "path" && props.modelValue.includeSubdocs) {
@@ -364,10 +368,6 @@ const modeOptions = computed(() => [
   { value: "notebook" as ScopeMode, text: i18n.scopeNotebook || "Notebook" },
   { value: "all" as ScopeMode, text: i18n.scopeAll || "All notebooks" },
 ])
-
-const showLinked = computed(() =>
-  props.modelValue.mode === "path" || props.modelValue.mode === "activeDoc",
-)
 
 const currentMatchState = computed<FavoriteMatchState>(() => ({
   docId: props.modelValue.docId,

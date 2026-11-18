@@ -14,7 +14,7 @@ import "@/index.scss"
 
 export type { TaskListConfig } from "@/config"
 
-/** 设置项元数据：构建（initSetting）与 Tooltip 绑定（bindSettingTooltips）同源消费，消除按下标隐式耦合 */
+/** 设置项元数据：构建（initSetting）与 Tooltip 绑定（bindSettingTooltips）同源消费；Tooltip 按 querySelectorAll 顺序与 addItem 顺序下标对位 */
 interface SwitchItemMeta {
   /** TaskListConfig 上的字段名 */
   key: "sortTodoFirst" | "countUnfinished" | "clickStatusMenu"

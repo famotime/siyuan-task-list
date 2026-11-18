@@ -86,14 +86,14 @@
             <div class="tl-history-item__status">
               <span
                 class="tl-history-badge"
-                :class="'tl-history-badge--' + item.fromStatus"
+                :class="`tl-history-badge--${item.fromStatus}`"
               >
                 {{ getStatusText(item.fromStatus, item.fromMarker, i18n) }}
               </span>
               <span class="tl-history-arrow">➜</span>
               <span
                 class="tl-history-badge"
-                :class="'tl-history-badge--' + item.toStatus"
+                :class="`tl-history-badge--${item.toStatus}`"
               >
                 {{ getStatusText(item.toStatus, item.toMarker, i18n) }}
               </span>
@@ -136,7 +136,7 @@ import { formatRelativeTime, getStatusText } from "@/data/history"
 import type { TaskHistoryItem } from "@/data/types"
 import { usePlugin } from "@/main"
 
-const props = defineProps<{
+defineProps<{
   items: TaskHistoryItem[]
 }>()
 

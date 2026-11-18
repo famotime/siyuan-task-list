@@ -55,6 +55,75 @@ export const DEFAULT_CONFIG: Readonly<TaskListConfig> = Object.freeze({
 })
 
 /**
+ * 校验单个 statusFilter 值并规范化；非法时返回 undefined，由调用方决定回退值。
+ */
+function sanitizeStatusFilterValue(value: unknown): StatusFilter | undefined {
+  // 合法状态集与 data/status.ts 的五类状态保持同源，避免常量漂移（曾混入非法 "doing"）。
+  // "all" 只是单值筛选预设；数组/对象成员仅接受五类真实状态（混入 "all" 会匹配不到任何任务）
+  const VALID_SINGLE_STATUSES = new Set<string>(["all", ...ALL_TASK_STATUSES])
+  if (typeof value === "string" && VALID_SINGLE_STATUSES.has(value)) {
+    return value as StatusFilter
+  }
+  if (Array.isArray(value)) {
+    const validArray = value.filter(
+      (s: any) => typeof s === "string" && ALL_TASK_STATUSES.includes(s as TaskStatus),
+    ) as TaskStatus[]
+    return validArray.length > 0 ? validArray : undefined
+  }
+  if (value && typeof value === "object") {
+    // 成员键与 StatusFilterConfig / StatusFilterSelect 产出一致取 "types"；
+    // 兼容读取历史 "statuses" 键，回写统一为 "types"
+    const raw: any = value
+    const rawTypes: unknown[] = Array.isArray(raw.types)
+      ? raw.types
+      : Array.isArray(raw.statuses)
+        ? raw.statuses
+        : []
+    const validTypes = rawTypes.filter(
+      (s: any) => typeof s === "string" && ALL_TASK_STATUSES.includes(s as TaskStatus),
+    ) as TaskStatus[]
+    if (validTypes.length === 0) {
+      return undefined
+    }
+    const cfg: StatusFilterConfig = { types: validTypes }
+    if (Array.isArray(raw.customMarkers)) {
+      const markers = raw.customMarkers.filter((m: any) => typeof m === "string")
+      if (markers.length > 0) {
+        cfg.customMarkers = markers
+      }
+    }
+    return cfg
+  }
+  return undefined
+}
+
+/**
+ * 单个收藏项的深度规范化：脏字段一律回退默认值，避免半损坏数据进入运行时。
+ * （id/docId 合法性由调用方先行过滤）
+ */
+function sanitizeFavorite(raw: any): PathFavorite {
+  const levels = Array.isArray(raw.headingLevels)
+    ? [...new Set<number>(raw.headingLevels)]
+        .filter((lvl) => Number.isInteger(lvl) && lvl >= 1 && lvl <= 6)
+        .sort((a, b) => a - b)
+    : []
+  return {
+    id: raw.id,
+    docId: raw.docId,
+    box: typeof raw.box === "string" ? raw.box : "",
+    path: typeof raw.path === "string" ? raw.path : "",
+    hpath: typeof raw.hpath === "string" ? raw.hpath : "",
+    title: typeof raw.title === "string" ? raw.title : "",
+    includeSubdocs: Boolean(raw.includeSubdocs),
+    includeLinked: Boolean(raw.includeLinked),
+    status: sanitizeStatusFilterValue(raw.status) ?? "all",
+    showHeadings: raw.showHeadings !== false,
+    headingLevels: levels.length > 0 ? levels : [...DEFAULT_CONFIG.headingLevels],
+    createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
+  }
+}
+
+/**
  * 校验并规范化从 storage 或外部传入的配置数据。
  * @param saved 未受信任的配置数据对象
  * @param base 基准配置（默认为 DEFAULT_CONFIG）
@@ -85,39 +154,9 @@ export function sanitizeConfig(
     result.scope = { ...saved.scope }
   }
 
-  // 合法状态集与 data/status.ts 的五类状态保持同源，避免常量漂移（曾混入非法 "doing"）
-  // 注意："all" 只是单值筛选的预设，不能作为数组/对象形态中的成员（否则会过滤掉所有任务）
-  const VALID_TASK_STATUSES = new Set<string>(["all", ...ALL_TASK_STATUSES])
-  if (typeof saved.statusFilter === "string" && VALID_TASK_STATUSES.has(saved.statusFilter)) {
-    result.statusFilter = saved.statusFilter as StatusFilter
-  } else if (Array.isArray(saved.statusFilter)) {
-    const validArray = saved.statusFilter.filter(
-      (s: any) => typeof s === "string" && ALL_TASK_STATUSES.includes(s as TaskStatus),
-    ) as TaskStatus[]
-    if (validArray.length > 0) {
-      result.statusFilter = validArray
-    }
-  } else if (saved.statusFilter && typeof saved.statusFilter === "object") {
-    // 成员键与 StatusFilterConfig / StatusFilterSelect 产出一致取 "types"；
-    // 兼容读取历史 "statuses" 键，回写统一为 "types"
-    const rawTypes: unknown[] = Array.isArray(saved.statusFilter.types)
-      ? saved.statusFilter.types
-      : Array.isArray(saved.statusFilter.statuses)
-        ? saved.statusFilter.statuses
-        : []
-    const validTypes = rawTypes.filter(
-      (s: any) => typeof s === "string" && ALL_TASK_STATUSES.includes(s as TaskStatus),
-    ) as TaskStatus[]
-    if (validTypes.length > 0) {
-      const cfg: StatusFilterConfig = { types: validTypes }
-      if (Array.isArray(saved.statusFilter.customMarkers)) {
-        const markers = saved.statusFilter.customMarkers.filter((m: any) => typeof m === "string")
-        if (markers.length > 0) {
-          cfg.customMarkers = markers
-        }
-      }
-      result.statusFilter = cfg
-    }
+  const statusFilter = sanitizeStatusFilterValue(saved.statusFilter)
+  if (statusFilter !== undefined) {
+    result.statusFilter = statusFilter
   }
 
   if (typeof saved.showHeadings === "boolean") {
@@ -165,6 +204,7 @@ export function sanitizeConfig(
   if (Array.isArray(saved.favorites)) {
     result.favorites = saved.favorites
       .filter((fav: any) => fav && typeof fav.id === "string" && typeof fav.docId === "string")
+      .map((fav: any) => sanitizeFavorite(fav))
       .slice(0, 10)
   }
 

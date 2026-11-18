@@ -42,28 +42,29 @@ export default antfu(
       'no-console': 'off',
       'no-empty': 'off',
 
-      'object-curly-newline': ['error', {
-        multiline: true,
-        minProperties: 2,
-        consistent: true,
-      }],
-      'object-property-newline': ['error', {
-        allowAllPropertiesOnSameLine: false,
-      }],
+      // i18n 占位符按 "${n}" 字面量约定书写（大量出现），非误写模板串
+      'no-template-curly-in-string': 'off',
+
+      // 与 ts/consistent-type-imports: off 的既定决策保持一致
+      'import/consistent-type-specifier-style': 'off',
+
+      // import 顺序按语义分组手工维护，不强制排序
+      'perfectionist/sort-imports': 'off',
+      'perfectionist/sort-named-imports': 'off',
 
       'style/arrow-parens': ['warn', 'always'],
       'style/brace-style': 'off',
       'style/no-multiple-empty-lines': ['warn', {
         max: 7,
       }],
-      'style/operator-linebreak': ['warn', 'before', {
-        overrides: {
-          '=': 'ignore',
-        },
-      }],
+      'style/operator-linebreak': 'off',
       'style/padded-blocks': 'off',
       'style/quotes': 'off',
 
+      // addDock 等宿主回调中按约定使用具名 this 别名（const self = this）
+      'ts/no-this-alias': ['error', {
+        allowedNames: ['self'],
+      }],
       'ts/consistent-type-imports': 'off',
       'ts/explicit-function-return-type': 'off',
       'ts/no-require-imports': 'off',
@@ -106,21 +107,13 @@ export default antfu(
       }],
       'vue/attribute-hyphenation': 'off',
       'vue/v-on-event-hyphenation': 'off',
+      // emits 声明按 camelCase 约定（与 v-on-event-hyphenation: off 配套）
+      'vue/custom-event-name-casing': 'off',
 
       'vue/html-self-closing': 'off',
       'vue/multiline-html-element-content-newline': 'off',
 
       'vue/valid-template-root': 'off',
-
-      'vue/object-curly-newline': ['error', {
-        multiline: true,
-        minProperties: 2,
-        consistent: true,
-      }],
-      'vue/object-property-newline': ['error', {
-        allowAllPropertiesOnSameLine: false,
-        allowMultiplePropertiesPerLine: true,
-      }],
     },
   },
 )

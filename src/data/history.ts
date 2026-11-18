@@ -3,7 +3,7 @@
  * 遵循架构约定：严禁依赖 DOM / window，确保 Node/Vitest 环境可无缝测试。
  */
 import type { TaskHistoryItem, TaskStatus } from "@/data/types"
-import { isValidTaskMarker, resolveTaskStatus } from "@/data/status"
+import { resolveTaskStatus } from "@/data/status"
 
 /** 历史记录最大持久化保留条数 */
 export const MAX_HISTORY_ITEMS = 100

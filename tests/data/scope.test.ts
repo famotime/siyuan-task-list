@@ -192,33 +192,34 @@ describe("src/data/scope.ts", () => {
         selection: { mode: "activeDoc" },
         limit: 100,
       })
-      expect(sqlActive).toContain("1=0")
-      expect(sqlActive).toContain("LIMIT 100")
+      expect(sqlActive.stmt).toContain("1=0")
+      expect(sqlActive.stmt).toContain("LIMIT 100")
+      expect(sqlActive.scopeNotices).toEqual([])
 
       const sqlPath = await buildTaskQuery({
         selection: { mode: "path", box: "b1" }, // missing path
         limit: 100,
       })
-      expect(sqlPath).toContain("1=0")
+      expect(sqlPath.stmt).toContain("1=0")
 
       const sqlNotebook = await buildTaskQuery({
         selection: { mode: "notebook" }, // missing box
         limit: 100,
       })
-      expect(sqlNotebook).toContain("1=0")
+      expect(sqlNotebook.stmt).toContain("1=0")
     })
 
     it("should build notebook scope query correctly", async () => {
-      const sqlStr = await buildTaskQuery({
+      const { stmt } = await buildTaskQuery({
         selection: { mode: "notebook", box: "box-1" },
         limit: 2000,
       })
-      expect(sqlStr).toContain("box='box-1'")
-      expect(sqlStr).toContain("ORDER BY root_id, updated LIMIT 2000")
+      expect(stmt).toContain("box='box-1'")
+      expect(stmt).toContain("ORDER BY root_id, updated LIMIT 2000")
     })
 
     it("should build path scope query with subdocs", async () => {
-      const sqlStr = await buildTaskQuery({
+      const { stmt, scopeNotices } = await buildTaskQuery({
         selection: {
           mode: "path",
           box: "box-1",
@@ -227,15 +228,17 @@ describe("src/data/scope.ts", () => {
         },
         limit: 1000,
       })
-      expect(sqlStr).toContain("box='box-1'")
-      expect(sqlStr).toContain("path='/20240101-doc.sy'")
-      expect(sqlStr).toContain("path LIKE '/20240101-doc/%'")
-      expect(sqlStr).toContain("LIMIT 1000")
+      expect(stmt).toContain("box='box-1'")
+      expect(stmt).toContain("path='/20240101-doc.sy'")
+      expect(stmt).toContain("path LIKE '/20240101-doc/%'")
+      expect(stmt).toContain("LIMIT 1000")
+      // 未开启 includeLinked 时不做链接文档枚举，无范围提示
+      expect(scopeNotices).toEqual([])
     })
 
     it("should append exclude paths under notebook mode", async () => {
       const notebooks = [{ id: "box-1", name: "MyNotebook" }]
-      const sqlStr = await buildTaskQuery({
+      const { stmt } = await buildTaskQuery({
         selection: {
           mode: "notebook",
           box: "box-1",
@@ -244,15 +247,15 @@ describe("src/data/scope.ts", () => {
         notebooks,
         limit: 2000,
       })
-      expect(sqlStr).toContain("box='box-1'")
-      expect(sqlStr).toContain("NOT (")
-      expect(sqlStr).toContain("hpath = '/Templates' OR hpath LIKE '/Templates/%'")
-      expect(sqlStr).toContain("hpath = '/Archive' OR hpath LIKE '/Archive/%'")
+      expect(stmt).toContain("box='box-1'")
+      expect(stmt).toContain("NOT (")
+      expect(stmt).toContain("hpath = '/Templates' OR hpath LIKE '/Templates/%'")
+      expect(stmt).toContain("hpath = '/Archive' OR hpath LIKE '/Archive/%'")
     })
 
     it("should handle exclude paths with boxId under all mode", async () => {
       const notebooks = [{ id: "box-life", name: "Life" }]
-      const sqlStr = await buildTaskQuery({
+      const { stmt } = await buildTaskQuery({
         selection: {
           mode: "all",
           excludePaths: ["/Life/Private"],
@@ -260,9 +263,38 @@ describe("src/data/scope.ts", () => {
         notebooks,
         limit: 500,
       })
-      expect(sqlStr).toContain("box = 'box-life'")
-      expect(sqlStr).toContain("hpath = '/Private' OR hpath LIKE '/Private/%'")
-      expect(sqlStr).toContain("LIMIT 500")
+      expect(stmt).toContain("box = 'box-life'")
+      expect(stmt).toContain("hpath = '/Private' OR hpath LIKE '/Private/%'")
+      expect(stmt).toContain("LIMIT 500")
+    })
+
+    it("should surface scope notices when subdoc/linked enumeration hits the cap", async () => {
+      vi.mocked(api.sql).mockResolvedValue(
+        Array.from({ length: 2000 }, (_, i) => ({ id: `doc-${i}` })),
+      )
+      const { scopeNotices } = await buildTaskQuery({
+        selection: {
+          mode: "path",
+          box: "box-1",
+          path: "/20240101-doc.sy",
+          includeSubdocs: true,
+          includeLinked: true,
+        },
+        limit: 100,
+      })
+      // 基准子文档枚举与链接文档枚举均命中 2000 上限
+      expect(scopeNotices).toEqual(["subdocsTruncated", "linkedTruncated"])
+    })
+
+    it("should surface linkedTruncated for activeDoc includeLinked", async () => {
+      vi.mocked(api.sql).mockResolvedValue(
+        Array.from({ length: 2000 }, (_, i) => ({ id: `doc-${i}` })),
+      )
+      const { scopeNotices } = await buildTaskQuery({
+        selection: { mode: "activeDoc", docId: "d0", includeLinked: true },
+        limit: 100,
+      })
+      expect(scopeNotices).toEqual(["linkedTruncated"])
     })
   })
 })

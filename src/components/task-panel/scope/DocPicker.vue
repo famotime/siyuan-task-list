@@ -33,7 +33,7 @@
           'tl-doc-item--active': doc.id === selectedDocId,
           'tl-doc-item--kb': i === kbIndex,
         }"
-        :style="{ paddingLeft: (8 + docDepth(doc) * 14) + 'px' }"
+        :style="{ paddingLeft: `${8 + docDepth(doc) * 14}px` }"
         @click="pickDoc(doc)"
         @mousemove="kbIndex = -1"
       >
@@ -56,12 +56,18 @@
       >
         {{ i18n.noMatchedDoc }}
       </div>
+      <div
+        v-if="docListHint"
+        class="tl-scope-pop__empty"
+      >
+        {{ docListHint }}
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue"
+import { computed, nextTick, ref, watch } from "vue"
 import TlIcon from "@/components/_shared/TlIcon.vue"
 import { FILE_TEXT_PATH } from "@/components/_shared/icons"
 import { useDocList } from "@/components/task-panel/scope/useDocList"
@@ -77,7 +83,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  pick: [doc: DocEntry]
+  "pick": [doc: DocEntry]
   'change-box': [boxId: string]
 }>()
 
@@ -91,8 +97,21 @@ const kbIndex = ref(-1)
 const {
   loading: loadingDocs,
   load: loadDocs,
+  filteredDocs,
   visibleDocs,
+  sourceTruncated,
 } = useDocList(() => pickBox.value, docFilter)
+
+/** 截断提示：笔记本文档数命中查询上限 > 展示层 300 条截断 */
+const docListHint = computed(() => {
+  if (sourceTruncated.value) {
+    return i18n.docSourceTruncated || "笔记本文档数已达 2000 上限，结果可能不完整"
+  }
+  if (filteredDocs.value.length > visibleDocs.value.length) {
+    return i18n.docListTruncated || "仅显示前 300 条，请输入关键词缩小范围"
+  }
+  return ""
+})
 
 function onPickBoxChange(event: Event) {
   const box = (event.target as HTMLSelectElement).value

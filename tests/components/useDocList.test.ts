@@ -14,6 +14,10 @@ function doc(id: string, hpath: string, title = hpath): DocEntry {
   return { id, box: "b1", path: `${hpath.replace(/\//g, "-")}.sy`, hpath, title }
 }
 
+function listResult(docs: DocEntry[], sourceTruncated = false) {
+  return { docs, sourceTruncated }
+}
+
 describe("components/task-panel/scope/useDocList", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -32,7 +36,7 @@ describe("components/task-panel/scope/useDocList", () => {
   })
 
   it("同笔记本重复加载命中实例缓存，只请求一次", async () => {
-    mockList.mockResolvedValue([doc("d1", "/A")])
+    mockList.mockResolvedValue(listResult([doc("d1", "/A")]))
     const keyword = ref("")
     const { docs, load } = useDocList(() => "b1", keyword)
 
@@ -47,8 +51,8 @@ describe("components/task-panel/scope/useDocList", () => {
   it("切换笔记本后按新 box 加载", async () => {
     const boxId = ref("b1")
     const keyword = ref("")
-    mockList.mockResolvedValueOnce([doc("d1", "/A")])
-    mockList.mockResolvedValueOnce([doc("d2", "/B")])
+    mockList.mockResolvedValueOnce(listResult([doc("d1", "/A")]))
+    mockList.mockResolvedValueOnce(listResult([doc("d2", "/B")]))
     const { docs, load } = useDocList(() => boxId.value, keyword)
 
     await load()
@@ -62,14 +66,16 @@ describe("components/task-panel/scope/useDocList", () => {
   })
 
   it("加载期间 loading 为真，结束后复位", async () => {
-    let resolveList!: (value: DocEntry[]) => void
-    mockList.mockImplementation(() => new Promise((resolve) => { resolveList = resolve }))
+    let resolveList!: (value: ReturnType<typeof listResult>) => void
+    mockList.mockImplementation(() => new Promise((resolve) => {
+      resolveList = resolve
+    }))
     const keyword = ref("")
     const { loading, load } = useDocList(() => "b1", keyword)
 
     const pending = load()
     expect(loading.value).toBe(true)
-    resolveList([doc("d1", "/A")])
+    resolveList(listResult([doc("d1", "/A")]))
     await pending
 
     expect(loading.value).toBe(false)
@@ -87,10 +93,10 @@ describe("components/task-panel/scope/useDocList", () => {
   })
 
   it("关键字过滤：匹配标题与 hpath，大小写不敏感", async () => {
-    mockList.mockResolvedValue([
+    mockList.mockResolvedValue(listResult([
       doc("d1", "/Work/Alpha", "Alpha Doc"),
       doc("d2", "/Life/Beta", "Beta"),
-    ])
+    ]))
     const keyword = ref("")
     const { filteredDocs, load } = useDocList(() => "b1", keyword)
 
@@ -106,9 +112,9 @@ describe("components/task-panel/scope/useDocList", () => {
   })
 
   it("展示层截断为 300 条", async () => {
-    mockList.mockResolvedValue(
+    mockList.mockResolvedValue(listResult(
       Array.from({ length: 350 }, (_, i) => doc(`d${i}`, `/D${i}`)),
-    )
+    ))
     const keyword = ref("")
     const { visibleDocs, load } = useDocList(() => "b1", keyword)
 
@@ -116,5 +122,23 @@ describe("components/task-panel/scope/useDocList", () => {
 
     expect(visibleDocs.value).toHaveLength(300)
     expect(visibleDocs.value[0].id).toBe("d0")
+  })
+
+  it("命中查询上限时透传 sourceTruncated，缓存切换后复位", async () => {
+    mockList.mockResolvedValueOnce(listResult(
+      Array.from({ length: 300 }, (_, i) => doc(`d${i}`, `/D${i}`)),
+      true,
+    ))
+    mockList.mockResolvedValueOnce(listResult([doc("d2", "/B")]))
+    const boxId = ref("b1")
+    const keyword = ref("")
+    const { sourceTruncated, load } = useDocList(() => boxId.value, keyword)
+
+    await load()
+    expect(sourceTruncated.value).toBe(true)
+
+    boxId.value = "b2"
+    await load()
+    expect(sourceTruncated.value).toBe(false)
   })
 })

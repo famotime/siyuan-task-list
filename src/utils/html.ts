@@ -21,11 +21,11 @@ export function decodeHtmlEntities(text: string): string {
   }
   return text
     .replace(/&(?:amp|lt|gt|quot|apos|#39|nbsp);/g, (match) => NAMED_ENTITIES[match] ?? match)
-    .replace(/&#([0-9]+);/g, (_, code) => {
+    .replace(/&#(\d+);/g, (_, code) => {
       const num = Number.parseInt(code, 10)
       return Number.isFinite(num) ? String.fromCodePoint(num) : _
     })
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => {
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
       const num = Number.parseInt(hex, 16)
       return Number.isFinite(num) ? String.fromCodePoint(num) : _
     })

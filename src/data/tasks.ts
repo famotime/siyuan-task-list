@@ -6,7 +6,7 @@ import { lsNotebooks, sql } from "@/api"
 import { splitHpath } from "@/data/hpath"
 import { resolveHeadingPaths } from "@/data/heading"
 import { resolveDocBlockOrders } from "@/data/order"
-import { buildTaskQuery, queryTaskRows } from "@/data/scope"
+import { buildTaskQuery, queryTaskRows, type ScopeNoticeCode } from "@/data/scope"
 import {
   computeTaskStatusCounts,
   isTaskDone,
@@ -34,6 +34,8 @@ export interface TaskCollection {
   tasks: TaskItem[]
   /** 服务端默认限制截断时为 true（显式 LIMIT 命中上限也视为截断） */
   truncated: boolean
+  /** 范围枚举层（子文档/链接文档）命中上限的提示码，供 UI 映射为提示文案 */
+  scopeNotices: ScopeNoticeCode[]
   notebookNames: Map<string, string>
   docMetas: Map<string, DocMeta>
 }
@@ -81,7 +83,7 @@ export async function collectTasks(sel: ScopeSelection, limit: number): Promise<
     // 笔记本名获取失败时用 id 兜底展示
   }
 
-  const stmt = await buildTaskQuery({ selection: sel, limit, notebooks: rawNotebooks })
+  const { stmt, scopeNotices } = await buildTaskQuery({ selection: sel, limit, notebooks: rawNotebooks })
   const { rows, truncated } = await queryTaskRows(stmt)
 
   const docIds = [...new Set(rows.map((row) => row.root_id))]
@@ -130,6 +132,7 @@ export async function collectTasks(sel: ScopeSelection, limit: number): Promise<
   return {
     tasks,
     truncated: truncated || tasks.length >= limit,
+    scopeNotices,
     notebookNames,
     docMetas,
   }
@@ -190,15 +193,6 @@ export function filterTasksByStatus(tasks: TaskItem[], status: StatusFilter = "a
     return tasks
   }
   return tasks.filter((task) => matchTaskStatus(task, status))
-}
-
-/** 前端筛选：完成状态三态 + 内容关键字 */
-export function filterTasks(
-  tasks: TaskItem[],
-  status: StatusFilter,
-  keyword: string,
-): TaskItem[] {
-  return filterTasksByStatus(filterTasksByKeyword(tasks, keyword), status)
 }
 
 interface TaskTreeNode {
