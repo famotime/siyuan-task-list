@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  appendExcludeInput,
   buildTaskQuery,
+  excludeFullPath,
+  fetchDocBlockInfo,
+  fetchDocTitleById,
   normalizeExcludePaths,
   parseExcludePath,
 } from "@/data/scope"
@@ -77,6 +81,108 @@ describe("src/data/scope.ts", () => {
         hpath: "/未知笔记本/文档",
         displayPath: "/未知笔记本/文档",
       })
+    })
+  })
+
+  describe("excludeFullPath", () => {
+    it("should prefix notebook name when present", () => {
+      expect(excludeFullPath("工作笔记", "/a/b")).toBe("/工作笔记/a/b")
+    })
+
+    it("should keep hpath unchanged without notebook name", () => {
+      expect(excludeFullPath("", "/a/b")).toBe("/a/b")
+    })
+  })
+
+  describe("appendExcludeInput", () => {
+    const nbName = "工作笔记"
+
+    it("should prepend notebook name to bare input", () => {
+      expect(appendExcludeInput([], "docs/private", nbName)).toEqual(["/工作笔记/docs/private"])
+    })
+
+    it("should prepend notebook name to slash-leading input", () => {
+      expect(appendExcludeInput([], "/docs/private", nbName)).toEqual(["/工作笔记/docs/private"])
+    })
+
+    it("should keep input that already carries the notebook prefix", () => {
+      expect(appendExcludeInput([], "/工作笔记/docs", nbName)).toEqual(["/工作笔记/docs"])
+      expect(appendExcludeInput([], "/工作笔记", nbName)).toEqual(["/工作笔记"])
+    })
+
+    it("should not special-case near-prefix inputs (matches legacy rule)", () => {
+      expect(appendExcludeInput([], "/工作笔记foo", nbName)).toEqual(["/工作笔记/工作笔记foo"])
+    })
+
+    it("should skip prefixing when notebook name is empty", () => {
+      expect(appendExcludeInput([], "foo", "")).toEqual(["/foo"])
+    })
+
+    it("should return the original array for empty or root-only input", () => {
+      const current = ["/a"]
+      expect(appendExcludeInput(current, "", nbName)).toBe(current)
+      expect(appendExcludeInput(current, "   ", nbName)).toBe(current)
+      expect(appendExcludeInput(current, "/", nbName)).toBe(current)
+    })
+
+    it("should deduplicate against existing entries", () => {
+      expect(appendExcludeInput(["/工作笔记/a"], "a", nbName)).toEqual(["/工作笔记/a"])
+    })
+
+    it("should normalize trailing slashes", () => {
+      expect(appendExcludeInput([], "/docs/private/", nbName)).toEqual(["/工作笔记/docs/private"])
+    })
+  })
+
+  describe("fetchDocBlockInfo", () => {
+    it("should query doc root block with full columns and return the first row", async () => {
+      const row = { id: "d1", box: "b1", path: "/d1.sy", hpath: "/D1", content: "D1" }
+      vi.mocked(api.sql).mockResolvedValue([row])
+      const info = await fetchDocBlockInfo("d1")
+      expect(info).toEqual(row)
+      expect(api.sql).toHaveBeenCalledWith(
+        "SELECT id, box, path, hpath, content FROM blocks WHERE id='d1' AND type='d' LIMIT 1",
+      )
+    })
+
+    it("should escape single quotes in docId", async () => {
+      vi.mocked(api.sql).mockResolvedValue([])
+      await fetchDocBlockInfo("d'1")
+      expect(api.sql).toHaveBeenCalledWith(
+        "SELECT id, box, path, hpath, content FROM blocks WHERE id='d''1' AND type='d' LIMIT 1",
+      )
+    })
+
+    it("should return null when no row matches", async () => {
+      vi.mocked(api.sql).mockResolvedValue([])
+      expect(await fetchDocBlockInfo("d1")).toBeNull()
+    })
+
+    it("should return null for empty docId without querying", async () => {
+      expect(await fetchDocBlockInfo("")).toBeNull()
+      expect(api.sql).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("fetchDocTitleById", () => {
+    it("should return the content of the doc root block", async () => {
+      vi.mocked(api.sql).mockResolvedValue([{ content: "My Doc" }])
+      expect(await fetchDocTitleById("d1")).toBe("My Doc")
+    })
+
+    it("should return empty string when missing", async () => {
+      vi.mocked(api.sql).mockResolvedValue([])
+      expect(await fetchDocTitleById("d1")).toBe("")
+    })
+
+    it("should return empty string on query error", async () => {
+      vi.mocked(api.sql).mockRejectedValue(new Error("boom"))
+      expect(await fetchDocTitleById("d1")).toBe("")
+    })
+
+    it("should return empty string for empty docId without querying", async () => {
+      expect(await fetchDocTitleById("")).toBe("")
+      expect(api.sql).not.toHaveBeenCalled()
     })
   })
 

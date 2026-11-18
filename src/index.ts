@@ -15,6 +15,36 @@ export type { TaskListConfig } from "@/config"
 
 export const HISTORY_STORAGE_NAME = "history.json"
 
+/** 设置项元数据：构建（initSetting）与 Tooltip 绑定（bindSettingTooltips）同源消费，消除按下标隐式耦合 */
+interface SwitchItemMeta {
+  /** TaskListConfig 上的字段名 */
+  key: "sortTodoFirst" | "countUnfinished" | "clickStatusMenu"
+  type: "switch"
+  /** i18n 标题 key */
+  titleKey: string
+  /** i18n 标题兜底文案 */
+  titleFallback: string
+  /** i18n 描述 key（Tooltip 用） */
+  descKey: string
+}
+
+interface NumberItemMeta {
+  key: "limit"
+  type: "number"
+  titleKey: string
+  titleFallback: string
+  descKey: string
+}
+
+type SettingItemMeta = SwitchItemMeta | NumberItemMeta
+
+const SETTING_ITEMS: readonly SettingItemMeta[] = [
+  { key: "sortTodoFirst", type: "switch", titleKey: "settingsSortTodoFirst", titleFallback: "Sort open tasks first", descKey: "settingsSortTodoFirstDesc" },
+  { key: "countUnfinished", type: "switch", titleKey: "settingsCountUnfinished", titleFallback: "Count open tasks", descKey: "settingsCountUnfinishedDesc" },
+  { key: "clickStatusMenu", type: "switch", titleKey: "settingsClickStatusMenu", titleFallback: "Click icon to open status menu", descKey: "settingsClickStatusMenuDesc" },
+  { key: "limit", type: "number", titleKey: "settingsLimit", titleFallback: "Aggregation limit", descKey: "settingsLimitDesc" },
+]
+
 const CUSTOM_ICON_SVG = `<symbol id="iconTaskList" viewBox="0 0 1024 1024">
   <rect x="96" y="160" width="288" height="288" rx="48" fill="none" stroke="currentColor" stroke-width="72"/>
   <path fill="none" stroke="currentColor" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" d="M176 304l64 64 128-128"/>
@@ -123,81 +153,58 @@ export default class TaskListPlugin extends Plugin {
         this.settingDialog = null
       },
     })
-    setting.addItem({
-      title: (this.i18n.settingsSortTodoFirst as string) || "Sort open tasks first",
-      description: (this.i18n.settingsSortTodoFirstDesc as string) || "",
-      createActionElement: () => {
-        const switchEl = document.createElement("input")
-        switchEl.className = "b3-switch fn__flex-center"
-        switchEl.type = "checkbox"
-        switchEl.checked = Boolean(this.config.sortTodoFirst)
-        switchEl.addEventListener("change", () => {
-          this.config.sortTodoFirst = switchEl.checked
-          this.saveConfig()
-        })
-        return switchEl
-      },
-    })
-    setting.addItem({
-      title: (this.i18n.settingsCountUnfinished as string) || "Count open tasks",
-      description: (this.i18n.settingsCountUnfinishedDesc as string) || "",
-      createActionElement: () => {
-        const switchEl = document.createElement("input")
-        switchEl.className = "b3-switch fn__flex-center"
-        switchEl.type = "checkbox"
-        switchEl.checked = Boolean(this.config.countUnfinished)
-        switchEl.addEventListener("change", () => {
-          this.config.countUnfinished = switchEl.checked
-          this.saveConfig()
-        })
-        return switchEl
-      },
-    })
-    setting.addItem({
-      title: (this.i18n.settingsClickStatusMenu as string) || "Click icon to open status menu",
-      description: (this.i18n.settingsClickStatusMenuDesc as string) || "",
-      createActionElement: () => {
-        const switchEl = document.createElement("input")
-        switchEl.className = "b3-switch fn__flex-center"
-        switchEl.type = "checkbox"
-        switchEl.checked = Boolean(this.config.clickStatusMenu)
-        switchEl.addEventListener("change", () => {
-          this.config.clickStatusMenu = switchEl.checked
-          this.saveConfig()
-        })
-        return switchEl
-      },
-    })
-    setting.addItem({
-      title: (this.i18n.settingsLimit as string) || "Aggregation limit",
-      description: (this.i18n.settingsLimitDesc as string) || "",
-      createActionElement: () => {
-        const input = document.createElement("input")
-        input.className = "b3-text-field fn__flex-center fn__size200"
-        input.type = "number"
-        input.min = "100"
-        input.max = "100000"
-        input.step = "100"
-        input.value = String(this.config.limit)
-        input.addEventListener("change", () => {
-          const value = Number.parseInt(input.value, 10)
-          if (Number.isFinite(value) && value >= 100) {
-            this.config.limit = Math.min(value, 100000)
-            this.saveConfig()
-          } else {
-            input.value = String(this.config.limit)
-          }
-        })
-        return input
-      },
-    })
+    for (const meta of SETTING_ITEMS) {
+      setting.addItem({
+        title: (this.i18n[meta.titleKey] as string) || meta.titleFallback,
+        description: (this.i18n[meta.descKey] as string) || "",
+        createActionElement: () =>
+          meta.type === "switch"
+            ? this.createSwitchElement(meta.key)
+            : this.createNumberElement(meta.key),
+      })
+    }
     this.settingDialog = setting
+  }
+
+  /** 布尔开关设置项（写入 config[key] 后防抖外置由 saveConfig 持久化） */
+  private createSwitchElement(key: "sortTodoFirst" | "countUnfinished" | "clickStatusMenu"): HTMLElement {
+    const switchEl = document.createElement("input")
+    switchEl.className = "b3-switch fn__flex-center"
+    switchEl.type = "checkbox"
+    switchEl.checked = Boolean(this.config[key])
+    switchEl.addEventListener("change", () => {
+      this.config[key] = switchEl.checked
+      this.saveConfig()
+    })
+    return switchEl
+  }
+
+  /** 数值输入设置项（limit：100~100000 区间，非法输入回显原值） */
+  private createNumberElement(key: "limit"): HTMLElement {
+    const input = document.createElement("input")
+    input.className = "b3-text-field fn__flex-center fn__size200"
+    input.type = "number"
+    input.min = "100"
+    input.max = "100000"
+    input.step = "100"
+    input.value = String(this.config[key])
+    input.addEventListener("change", () => {
+      const value = Number.parseInt(input.value, 10)
+      if (Number.isFinite(value) && value >= 100) {
+        this.config[key] = Math.min(value, 100000)
+        this.saveConfig()
+      } else {
+        input.value = String(this.config[key])
+      }
+    })
+    return input
   }
 
   /**
    * 为设置项行绑定 Tooltip（思源 ariaLabel 机制），鼠标悬浮在设置项上时呈现简要说明。
    * 注意：通道唯一（ariaLabel + aria-label），绝不使用原生 title 属性，避免触发浏览器原生与思源双重 Tooltip。
    * 仅绑定在外层 .config-item 上，行内子元素（标题、开关）通过最近祖先自动继承，避免嵌套重复触发。
+   * 描述与构建同源消费 SETTING_ITEMS（按 addItem 顺序一一对应）。
    */
   private bindSettingTooltips() {
     const dialogEl = (this.settingDialog as any)?.dialog?.element as HTMLElement | null | undefined
@@ -205,14 +212,9 @@ export default class TaskListPlugin extends Plugin {
       return
     }
     const items = dialogEl.querySelectorAll<HTMLElement>(".config-item")
-    const descs = [
-      (this.i18n.settingsSortTodoFirstDesc as string) || "",
-      (this.i18n.settingsCountUnfinishedDesc as string) || "",
-      (this.i18n.settingsClickStatusMenuDesc as string) || "",
-      (this.i18n.settingsLimitDesc as string) || "",
-    ]
     items.forEach((itemEl, idx) => {
-      const desc = descs[idx]
+      const meta = SETTING_ITEMS[idx]
+      const desc = meta ? ((this.i18n[meta.descKey] as string) || "") : ""
       if (!desc) {
         return
       }

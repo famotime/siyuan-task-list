@@ -1,6 +1,7 @@
 /**
  * 插件配置定义与规范化校验。
  */
+import { ALL_TASK_STATUSES } from "@/data/status"
 import type {
   DocSortMode,
   PathFavorite,
@@ -82,8 +83,9 @@ export function sanitizeConfig(
     result.scope = { ...saved.scope }
   }
 
-  const VALID_TASK_STATUSES = new Set(["all", "todo", "doing", "done", "canceled", "custom"])
-  if (typeof saved.statusFilter === "string" && saved.statusFilter.length > 0) {
+  // 合法状态集与 data/status.ts 的五类状态保持同源，避免常量漂移（曾混入非法 "doing"）
+  const VALID_TASK_STATUSES = new Set<string>(["all", ...ALL_TASK_STATUSES])
+  if (typeof saved.statusFilter === "string" && VALID_TASK_STATUSES.has(saved.statusFilter)) {
     result.statusFilter = saved.statusFilter as StatusFilter
   } else if (Array.isArray(saved.statusFilter)) {
     const validArray = saved.statusFilter.filter(

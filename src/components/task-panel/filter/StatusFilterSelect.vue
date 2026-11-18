@@ -109,6 +109,13 @@ import { computed, ref } from "vue"
 import TlIcon from "@/components/_shared/TlIcon.vue"
 import TlPopover from "@/components/_shared/TlPopover.vue"
 import {
+  ICON_CANCELED,
+  ICON_CHECK,
+  ICON_CUSTOM,
+  ICON_IN_PROGRESS,
+  ICON_UNCHECK,
+} from "@/components/_shared/icons"
+import {
   ALL_TASK_STATUSES,
   normalizeStatusFilter,
   UNFINISHED_TASK_STATUSES,
@@ -129,12 +136,6 @@ const i18n = usePlugin().i18n
 const anchorRef = ref<HTMLElement | null>(null)
 const popOpen = ref(false)
 
-// 图标常量路径 (viewBox 0 0 24 24)
-const ICON_UNCHECK = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"
-const ICON_IN_PROGRESS = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 15l6-6"
-const ICON_CHECK = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 12l2 2 4-4"
-const ICON_CANCELED = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 12h8"
-const ICON_CUSTOM = "M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
 const ICON_FILTER = "M22 3H2l8 9.46V19l4 2v-8.54L22 3z"
 
 const statusOptions = computed(() => [

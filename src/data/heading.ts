@@ -12,9 +12,9 @@
  */
 import { getDocOutline, sql } from "@/api"
 import type { HeadingNode } from "@/data/types"
+import { chunk, esc } from "@/utils/sql"
 import { stripHtml } from "@/utils/html"
 
-const IN_CHUNK = 400
 const MAX_DEPTH = 40
 
 interface AncestorRow {
@@ -23,18 +23,6 @@ interface AncestorRow {
   type: string
   subtype: string
   content: string
-}
-
-function esc(value: string): string {
-  return value.replace(/'/g, "''")
-}
-
-function chunk<T>(arr: T[], size = IN_CHUNK): T[][] {
-  const ret: T[][] = []
-  for (let i = 0; i < arr.length; i += size) {
-    ret.push(arr.slice(i, i + size))
-  }
-  return ret
 }
 
 export function levelOf(subtype: string): number {

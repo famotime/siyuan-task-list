@@ -3,6 +3,7 @@
  * 查询编排：范围谓词 → 任务主查询 → 标题归属解析 + 源顺序解析 → 组装视图模型。
  */
 import { lsNotebooks, sql } from "@/api"
+import { splitHpath } from "@/data/hpath"
 import { resolveHeadingPaths } from "@/data/heading"
 import { resolveDocBlockOrders } from "@/data/order"
 import { buildTaskQuery, queryTaskRows } from "@/data/scope"
@@ -24,6 +25,8 @@ import type {
   StatusFilter,
   TaskStatusCounts,
 } from "@/data/types"
+import { chunk, inList } from "@/utils/sql"
+import { normalizeKeyword } from "@/utils/text"
 
 export type { StatusFilter } from "@/data/types"
 
@@ -41,17 +44,12 @@ export async function resolveDocMetas(docIds: string[]): Promise<Map<string, Doc
   if (docIds.length === 0) {
     return result
   }
-  const chunks: string[][] = []
-  const CHUNK_SIZE = 400
-  for (let i = 0; i < docIds.length; i += CHUNK_SIZE) {
-    chunks.push(docIds.slice(i, i + CHUNK_SIZE))
-  }
+  const chunks: string[][] = chunk(docIds)
 
   await Promise.all(
-    chunks.map(async (chunk) => {
-      const inClause = chunk.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")
+    chunks.map(async (chunkIds) => {
       const rows = await sql(
-        `SELECT id, content, created, updated FROM blocks WHERE id IN (${inClause}) AND type='d' LIMIT ${chunk.length}`,
+        `SELECT id, content, created, updated FROM blocks WHERE id IN (${inList(chunkIds)}) AND type='d' LIMIT ${chunkIds.length}`,
       )
       for (const row of rows || []) {
         result.set(row.id, {
@@ -139,7 +137,7 @@ export async function collectTasks(sel: ScopeSelection, limit: number): Promise<
 
 /** 搜索过滤：支持任务内容、文档名称与路径、祖先标题名称；命中任务的嵌套子任务随父保留 */
 export function filterTasksByKeyword(tasks: TaskItem[], keyword: string): TaskItem[] {
-  const kw = keyword.trim().toLowerCase()
+  const kw = normalizeKeyword(keyword)
   if (!kw) {
     return tasks
   }
@@ -470,15 +468,6 @@ export function buildTaskGroups(
     }
   }
   return groups
-}
-
-/** hpath（如 "/a/b/c"）拆为父路径与叶名；根文档父路径为空串 */
-function splitHpath(hpath: string): { parentPath: string, leaf: string } {
-  const segs = hpath.replace(/^\/+/, "").split("/").filter(Boolean)
-  return {
-    parentPath: segs.slice(0, -1).join(" / "),
-    leaf: segs[segs.length - 1] ?? "",
-  }
 }
 
 function buildDocGroup(

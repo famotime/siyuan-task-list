@@ -110,13 +110,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
 import TlIcon from "@/components/_shared/TlIcon.vue"
-import { listDocsOfNotebook, normalizeExcludePaths, parseExcludePath } from "@/data/scope"
+import { FILE_TEXT_PATH } from "@/components/_shared/icons"
+import { useDocList } from "@/components/task-panel/scope/useDocList"
+import {
+  appendExcludeInput,
+  excludeFullPath,
+  normalizeExcludePaths,
+  parseExcludePath,
+} from "@/data/scope"
+import { docDepth, docParentOf } from "@/data/hpath"
 import type { DocEntry, ScopeMode } from "@/data/types"
-import { highlightText, normalizeKeyword } from "@/utils/text"
+import { highlightText } from "@/utils/text"
 import { usePlugin } from "@/main"
-
-const FILE_TEXT_PATH = "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M16 13H8 M16 17H8 M10 9H8"
-const VISIBLE_DOC_CAP = 300
 
 const props = defineProps<{
   notebooks: { id: string, name: string }[]
@@ -135,8 +140,6 @@ const excludeFilterRef = ref<HTMLInputElement | null>(null)
 const excludeDocFilter = ref("")
 const excludeKbIndex = ref(-1)
 const excludePickBox = ref(props.notebooks[0]?.id ?? "")
-const excludeDocs = ref<DocEntry[]>([])
-const loadingExcludeDocs = ref(false)
 
 const activeExcludeBox = computed(() => {
   if (props.mode === "notebook") {
@@ -145,35 +148,11 @@ const activeExcludeBox = computed(() => {
   return excludePickBox.value || props.notebooks[0]?.id || ""
 })
 
-const docsCache = new Map<string, DocEntry[]>()
-
-async function loadDocsForBox(boxId: string): Promise<DocEntry[]> {
-  if (!boxId) {
-    return []
-  }
-  if (docsCache.has(boxId)) {
-    return docsCache.get(boxId)!
-  }
-  const loaded = await listDocsOfNotebook(boxId)
-  docsCache.set(boxId, loaded)
-  return loaded
-}
-
-async function loadExcludeDocs() {
-  const box = activeExcludeBox.value
-  if (!box) {
-    excludeDocs.value = []
-    return
-  }
-  loadingExcludeDocs.value = true
-  try {
-    excludeDocs.value = await loadDocsForBox(box)
-  } catch {
-    excludeDocs.value = []
-  } finally {
-    loadingExcludeDocs.value = false
-  }
-}
+const {
+  loading: loadingExcludeDocs,
+  load: loadExcludeDocs,
+  visibleDocs: visibleExcludeDocs,
+} = useDocList(() => activeExcludeBox.value, excludeDocFilter)
 
 function onExcludePickBoxChange(event: Event) {
   excludePickBox.value = (event.target as HTMLSelectElement).value
@@ -211,41 +190,20 @@ function removeExclude(path: string) {
   )
 }
 
-const filteredExcludeDocs = computed(() => {
-  const kw = normalizeKeyword(excludeDocFilter.value)
-  if (!kw) {
-    return excludeDocs.value
-  }
-  return excludeDocs.value.filter((doc) =>
-    doc.title.toLowerCase().includes(kw) || doc.hpath.toLowerCase().includes(kw),
-  )
-})
-
-const visibleExcludeDocs = computed(() => filteredExcludeDocs.value.slice(0, VISIBLE_DOC_CAP))
-
-function docDepth(doc: DocEntry): number {
-  return Math.max(0, doc.hpath.split("/").filter(Boolean).length - 1)
-}
-
-function docParentOf(doc: DocEntry): string {
-  const segs = doc.hpath.replace(/^\/+/, "").split("/").filter(Boolean)
-  return segs.slice(0, -1).join(" / ")
-}
-
 function highlightExclude(text: string): string {
   return highlightText(text, excludeDocFilter.value, "")
 }
 
 function isDocExcluded(doc: DocEntry): boolean {
   const nbName = props.notebooks.find((nb) => nb.id === doc.box)?.name || ""
-  const fullPath = nbName ? `/${nbName}${doc.hpath}` : doc.hpath
+  const fullPath = excludeFullPath(nbName, doc.hpath)
   const current = props.excludePaths ?? []
   return current.includes(fullPath) || current.includes(doc.hpath)
 }
 
 function pickExcludeDoc(doc: DocEntry) {
   const nbName = props.notebooks.find((nb) => nb.id === doc.box)?.name || ""
-  const fullPath = nbName ? `/${nbName}${doc.hpath}` : doc.hpath
+  const fullPath = excludeFullPath(nbName, doc.hpath)
   const current = props.excludePaths ?? []
   if (current.includes(fullPath) || current.includes(doc.hpath)) {
     return
@@ -272,13 +230,8 @@ function confirmExcludeKb() {
   if (!raw) {
     return
   }
-  const activeBox = activeExcludeBox.value
-  const nbName = props.notebooks.find((nb) => nb.id === activeBox)?.name || ""
-  let pathToAdd = raw
-  if (nbName && !pathToAdd.startsWith(`/${nbName}/`) && pathToAdd !== `/${nbName}`) {
-    pathToAdd = pathToAdd.startsWith("/") ? `/${nbName}${pathToAdd}` : `/${nbName}/${pathToAdd}`
-  }
-  const merged = normalizeExcludePaths([...(props.excludePaths ?? []), pathToAdd])
+  const nbName = props.notebooks.find((nb) => nb.id === activeExcludeBox.value)?.name || ""
+  const merged = appendExcludeInput(props.excludePaths ?? [], raw, nbName)
   emit("update:excludePaths", merged)
   excludeDocFilter.value = ""
 }

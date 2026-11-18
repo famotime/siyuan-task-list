@@ -96,16 +96,13 @@ import {
   lsNotebooks,
   pushErrMsg,
   pushMsg,
-  sql,
   updateTaskListItemMarker,
 } from "@/api"
-import { esc, normalizeExcludePaths } from "@/data/scope"
+import { normalizeExcludePaths, fetchDocBlockInfo } from "@/data/scope"
 import { addHistoryRecord, markHistoryUndone, sanitizeHistory } from "@/data/history"
+import { MarkerWriteController } from "@/state/markerWrites"
 import {
   extractCustomMarkers,
-  isTaskDone,
-  markerForStatus,
-  resolveTaskStatus,
 } from "@/data/status"
 import { createDefaultDocFavorite, isFavoriteMatching } from "@/utils/favorite"
 import { collectGroupKeys } from "@/utils/tree"
@@ -123,7 +120,6 @@ import type {
   TaskGroup,
   TaskHistoryItem,
   TaskItem,
-  TaskStatus,
 } from "@/data/types"
 import { HISTORY_STORAGE_NAME } from "@/index"
 import { usePlugin } from "@/main"
@@ -198,25 +194,8 @@ async function refresh() {
     }
     collection.value = await collectTasks(sel, plugin.config.limit)
     truncated.value = collection.value.truncated
-    // 索引延迟窗口保护：刷新后短时保留刚写回的勾选状态
-    prunePendingConfirm()
-    for (const [id, pending] of pendingConfirm) {
-      const task = collection.value.tasks.find((t) => t.id === id)
-      if (task && (task.marker !== pending.marker || task.done !== pending.done)) {
-        task.marker = pending.marker
-        task.done = pending.done
-        task.status = resolveTaskStatus(pending.marker)
-      }
-    }
-    // 防抖待落盘队列中的最新状态优先覆盖（避免刷新冲刷掉尚未落盘的前台即时修改）
-    for (const [id, item] of pendingWrites) {
-      const task = collection.value.tasks.find((t) => t.id === id)
-      if (task && task.marker !== item.marker) {
-        task.marker = item.marker
-        task.done = isTaskDone(item.marker)
-        task.status = resolveTaskStatus(item.marker)
-      }
-    }
+    // 索引延迟窗口保护：刷新后短时保留刚写回的勾选状态与尚未落盘的前台修改
+    markerWrites.retainOnRefresh(collection.value.tasks)
     // 注意：refresh 内严禁写插件存储——每次写盘都会触发内核存储变更广播，
     // 极易与面板刷新形成自激励循环（范围持久化仅在 scope watch 中防抖执行）
   } catch (error: any) {
@@ -239,179 +218,45 @@ function scheduleRefresh(delay = 500) {
   }, delay)
 }
 
-/**
- * 最近写回成功的任务（id -> 期望状态）。内核对勾选写回的重新索引有 1~2 秒
- * 延迟窗口，期间的自动刷新会读到过期状态并覆盖乐观更新；此映射在刷新后
- * 短时间内强制保留写回结果，超时后恢复以服务端数据为准。
- */
-const pendingConfirm = new Map<string, { marker: string, done: boolean, until: number }>()
+// ---------- 任务勾选写回状态机（乐观更新/防抖落盘/回滚，见 src/state/markerWrites.ts） ----------
 
-function prunePendingConfirm() {
-  const now = Date.now()
-  for (const [id, pending] of pendingConfirm) {
-    if (now > pending.until) {
-      pendingConfirm.delete(id)
+const markerWrites = new MarkerWriteController({
+  // 单项走单条写回、多项走批量写回；写回失败必须抛出（区别于 request 的静默 null）以触发回滚
+  persist: (items) =>
+    items.length === 1
+      ? updateTaskListItemMarker(items[0].id, items[0].marker)
+      : batchUpdateTaskListItemMarker(items),
+  getTask: (id) => collection.value?.tasks.find((t) => t.id === id),
+  applyTaskState: (id, state) => {
+    const raw = collection.value?.tasks.find((t) => t.id === id)
+    if (raw) {
+      raw.marker = state.marker
+      raw.done = state.done
+      raw.status = state.status
+      raw.prevMarker = state.prevMarker
     }
-  }
-}
-
-/**
- * 待落盘队列结构：前台即时变更，后台防抖统一写盘。
- * 记录任务初始状态以便落盘失败时精准回滚，并避免连续反悔时的多余网络开销。
- */
-interface PendingWriteItem {
-  id: string
-  marker: string
-  task: TaskItem
-  initialState: {
-    marker: string
-    done: boolean
-    status: TaskStatus
-    prevMarker?: string
-  }
-}
-
-const pendingWrites = new Map<string, PendingWriteItem>()
-let debounceWriteTimer: ReturnType<typeof setTimeout> | undefined
-
-async function onUpdateMarker(task: TaskItem, newMarker: string) {
-  const targetMarker = newMarker
-  const targetDone = isTaskDone(targetMarker)
-  const targetStatus = resolveTaskStatus(targetMarker)
-
-  // 1. 同步记录进入防抖队列前的真实初始状态
-  const rawTask = collection.value?.tasks.find((t) => t.id === task.id)
-  let writeItem = pendingWrites.get(task.id)
-  if (!writeItem) {
-    writeItem = {
-      id: task.id,
-      marker: targetMarker,
-      task,
-      initialState: {
-        marker: rawTask ? rawTask.marker : task.marker,
-        done: rawTask ? rawTask.done : task.done,
-        status: rawTask ? rawTask.status : task.status,
-        prevMarker: rawTask ? rawTask.prevMarker : task.prevMarker,
-      },
-    }
-  } else {
-    writeItem.marker = targetMarker
-  }
-
-  // 计算 prevMarker 还原标记
-  if (targetDone) {
-    task.prevMarker = task.marker !== targetMarker ? task.marker : task.prevMarker
-  } else if (task.done) {
-    task.prevMarker = undefined
-  }
-
-  // 2. 前台即时切换状态（0ms 视觉响应）：同步更新 TaskRow 引用与 collection 中的底层对象
-  task.done = targetDone
-  task.marker = targetMarker
-  task.status = targetStatus
-
-  if (collection.value) {
-    if (rawTask && rawTask !== task) {
-      rawTask.done = targetDone
-      rawTask.marker = targetMarker
-      rawTask.status = targetStatus
-      rawTask.prevMarker = task.prevMarker
-    }
-    // 触发响应式重绘
-    collection.value = { ...collection.value, tasks: [...collection.value.tasks] }
-  }
-
-  // 3. 乐观保护：立即记录，防止期间意外触发刷新导致前台闪退回旧状态
-  pendingConfirm.set(task.id, { marker: targetMarker, done: targetDone, until: Date.now() + 6000 })
-
-  // 4. 后台防抖落盘
-  pendingWrites.set(task.id, writeItem)
-  scheduleFlushPendingWrites(350)
-}
-
-function scheduleFlushPendingWrites(delay = 350) {
-  clearTimeout(debounceWriteTimer)
-  debounceWriteTimer = setTimeout(() => {
-    void flushPendingWrites()
-  }, delay)
-}
-
-/**
- * 后台批量/单项落盘：防抖结束后统一向思源内核写入，彻底消除前台点击卡顿与网络竞态。
- */
-async function flushPendingWrites() {
-  clearTimeout(debounceWriteTimer)
-  debounceWriteTimer = undefined
-
-  if (pendingWrites.size === 0) {
-    return
-  }
-
-  const batch = Array.from(pendingWrites.values())
-  pendingWrites.clear()
-
-  // 过滤快速点击反悔后最终状态与初始状态完全一致的项
-  const toSave = batch.filter((item) => item.marker !== item.initialState.marker)
-  if (toSave.length === 0) {
-    return
-  }
-
-  try {
-    if (toSave.length === 1) {
-      await updateTaskListItemMarker(toSave[0].id, toSave[0].marker)
-    } else {
-      await batchUpdateTaskListItemMarker(toSave.map((item) => ({ id: item.id, marker: item.marker })))
-    }
-
-    // 落盘成功：记入操作历史
-    for (const item of toSave) {
-      historyList.value = addHistoryRecord(historyList.value, {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        taskId: item.id,
-        rootId: item.task.rootId,
-        docTitle: item.task.hpath || "",
-        content: item.task.content || "",
-        fromMarker: item.initialState.marker,
-        toMarker: item.marker,
-        fromStatus: item.initialState.status,
-        toStatus: item.task.status,
-        timestamp: Date.now(),
-      })
-    }
-    void saveHistory()
-
-    // 落盘成功：在内核索引稳定后做一次确认刷新
-    clearTimeout(confirmTimer)
-    confirmTimer = setTimeout(() => {
-      refresh()
-    }, 2600)
-  } catch (err) {
-    // 落盘失败：对未产生新一轮变更的任务执行安全回滚
-    for (const item of toSave) {
-      if (pendingWrites.has(item.id)) {
-        continue
-      }
-      item.task.done = item.initialState.done
-      item.task.marker = item.initialState.marker
-      item.task.status = item.initialState.status
-      item.task.prevMarker = item.initialState.prevMarker
-      pendingConfirm.delete(item.id)
-
-      if (collection.value) {
-        const raw = collection.value.tasks.find((t) => t.id === item.id)
-        if (raw) {
-          raw.done = item.initialState.done
-          raw.marker = item.initialState.marker
-          raw.status = item.initialState.status
-          raw.prevMarker = item.initialState.prevMarker
-        }
-      }
-    }
+  },
+  notifyReactive: () => {
     if (collection.value) {
       collection.value = { ...collection.value, tasks: [...collection.value.tasks] }
     }
-    pushErrMsg(i18n.toggleFailed || "Failed to write back", 4000)
-  }
+  },
+  recordHistory: (records) => {
+    for (const record of records) {
+      historyList.value = addHistoryRecord(historyList.value, record)
+    }
+    void saveHistory()
+  },
+  onWriteError: () => pushErrMsg(i18n.toggleFailed || "Failed to write back", 4000),
+  // 落盘成功：在内核索引稳定后做一次确认刷新
+  scheduleConfirmRefresh: (delay) => {
+    clearTimeout(confirmTimer)
+    confirmTimer = setTimeout(() => refresh(), delay)
+  },
+})
+
+function onUpdateMarker(task: TaskItem, newMarker: string) {
+  markerWrites.apply(task, newMarker)
 }
 
 async function onToggle(task: TaskItem) {
@@ -561,9 +406,8 @@ onUnmounted(() => {
   if (viewSaveTimer) {
     flushViewSave()
   }
-  if (debounceWriteTimer) {
-    clearTimeout(debounceWriteTimer)
-    void flushPendingWrites()
+  if (markerWrites.hasScheduledFlush()) {
+    void markerWrites.flush()
   }
 })
 
@@ -618,12 +462,9 @@ async function validateAndCalibrateScope(): Promise<void> {
     let docValid = false
     if (boxValid && scope.value.docId) {
       try {
-        const rows = await sql(
-          `SELECT id, box, path, hpath FROM blocks WHERE id='${esc(scope.value.docId)}' AND type='d' LIMIT 1`,
-        )
-        if (rows && rows.length > 0) {
+        const row = await fetchDocBlockInfo(scope.value.docId)
+        if (row) {
           docValid = true
-          const row = rows[0]
           if (row.path !== scope.value.path || row.hpath !== scope.value.hpath || row.box !== scope.value.box) {
             scope.value = {
               ...scope.value,
@@ -752,11 +593,8 @@ async function onToggleDocFavorite(group: TaskGroup) {
 
   if (!docPath || !box) {
     try {
-      const rows = await sql<{ box: string, path: string, hpath: string, content: string }>(
-        `SELECT box, path, hpath, content FROM blocks WHERE id='${esc(docId)}' AND type='d' LIMIT 1`,
-      )
-      if (rows && rows.length > 0) {
-        const row = rows[0]
+      const row = await fetchDocBlockInfo(docId)
+      if (row) {
         box = box || row.box
         docPath = docPath || row.path
         hpath = hpath || row.hpath

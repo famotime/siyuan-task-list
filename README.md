@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/SiYuan-%3E%3D%20v3.8.5-blue?style=flat-square" alt="SiYuan Version" />
-  <img src="https://img.shields.io/badge/Version-v0.8.0-emerald?style=flat-square" alt="Plugin Version" />
+  <img src="https://img.shields.io/badge/Version-v0.9.0-emerald?style=flat-square" alt="Plugin Version" />
   <img src="https://img.shields.io/badge/License-MIT-amber?style=flat-square" alt="License" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-purple?style=flat-square" alt="Platform" />
 </p>
@@ -160,6 +160,21 @@ However, as notes accumulate across your workspace, this decentralized habit int
   2. Select the **Plugins** tab and search for **Task List**, **拾事**, or **siyuan-task-list**;
   3. Click **Install** and toggle to enable;
   4. The Task List icon will appear in your right dock panel.
+
+‍
+
+## Development & Testing
+
+The project ships with a Vitest-based automated unit test suite (**15 test files, 170 test cases**) covering the pure data/domain layer, the marker write-back state machine, and shared utilities — all runnable headlessly in Node without a browser or SiYuan instance:
+
+```bash
+pnpm test       # Run the full automated unit test suite
+pnpm typecheck  # TypeScript type checking
+pnpm dev        # Vite watch mode for development
+pnpm run build  # Production build + package.zip marketplace validation
+```
+
+Architecture details and the module map live in [docs/project-structure.md](./docs/project-structure.md).
 
 ‍
 

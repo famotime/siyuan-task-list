@@ -9,28 +9,11 @@
  * - 查询必须显式 LIMIT（否则内核按 search.limit=64 截断）
  */
 import { sql, sqlWithMeta } from "@/api"
+import { chunk, esc, inList } from "@/utils/sql"
 import type {
   DocEntry,
   ScopeSelection,
 } from "@/data/types"
-
-const IN_CHUNK = 400
-
-export function esc(value: string): string {
-  return value.replace(/'/g, "''")
-}
-
-function chunk<T>(arr: T[], size = IN_CHUNK): T[][] {
-  const ret: T[][] = []
-  for (let i = 0; i < arr.length; i += size) {
-    ret.push(arr.slice(i, i + size))
-  }
-  return ret
-}
-
-function inList(ids: string[]): string {
-  return ids.map((id) => `'${esc(id)}'`).join(",")
-}
 
 /**
  * 子文档存储路径前缀：思源文档路径为 /<各级祖先id>/<文档id>.sy，
@@ -256,6 +239,33 @@ export function normalizeExcludePaths(paths: string[]): string[] {
   return out
 }
 
+/** 排除路径显示拼装：有笔记本名时补 "/笔记本名" 前缀（与 parseExcludePath 显示规则一致） */
+export function excludeFullPath(nbName: string, hpath: string): string {
+  return nbName ? `/${nbName}${hpath}` : hpath
+}
+
+/**
+ * 将手动输入的排除路径并入现有清单（ExcludeManager 回车/加号入口）。
+ * 输入支持裸路径或带笔记本前缀路径；处于具体笔记本语境（nbName 非空）时补齐前缀，
+ * 已携带该笔记本前缀的输入保持原样（沿用手动输入语义：前缀后无 "/" 的近似前缀
+ * 也会被二次补全，行为与历史实现逐字符一致）。
+ * 返回规范化后的新清单；输入无效（空白或规范化后为根路径）时返回原数组引用。
+ */
+export function appendExcludeInput(currentPaths: string[], rawInput: string, nbName?: string): string[] {
+  const raw = (rawInput ?? "").trim()
+  if (!raw) {
+    return currentPaths
+  }
+  const pathToAdd = normalizeExcludePaths([raw])[0] ?? ""
+  if (!pathToAdd) {
+    return currentPaths
+  }
+  const full = nbName && !pathToAdd.startsWith(`/${nbName}/`) && pathToAdd !== `/${nbName}`
+    ? excludeFullPath(nbName, pathToAdd)
+    : pathToAdd
+  return normalizeExcludePaths([...currentPaths, full])
+}
+
 export interface TaskRow {
   id: string
   parent_id: string
@@ -292,4 +302,40 @@ export async function listDocsOfNotebook(box: string): Promise<DocEntry[]> {
 export async function docExists(docId: string): Promise<boolean> {
   const rows = await sql(`SELECT id FROM blocks WHERE type='d' AND id='${esc(docId)}' LIMIT 1`)
   return rows.length > 0
+}
+
+/** 文档根块（.sy）定位信息：范围校准、收藏回溯与标题回显共用 */
+export interface DocBlockInfo {
+  id: string
+  box: string
+  path: string
+  hpath: string
+  content: string
+}
+
+/**
+ * 按块 id 取文档根块信息；id 为空、非文档块或不存在时返回 null。
+ * 网络异常向外抛出，由调用方按各自容错策略处理。
+ */
+export async function fetchDocBlockInfo(docId: string): Promise<DocBlockInfo | null> {
+  if (!docId) {
+    return null
+  }
+  const rows = await sql(
+    `SELECT id, box, path, hpath, content FROM blocks WHERE id='${esc(docId)}' AND type='d' LIMIT 1`,
+  )
+  return ((rows ?? []) as DocBlockInfo[])[0] ?? null
+}
+
+/** 按块 id 取文档标题（content）；id 为空、不存在或查询失败时返回空串 */
+export async function fetchDocTitleById(docId: string): Promise<string> {
+  if (!docId) {
+    return ""
+  }
+  try {
+    const rows = await sql(`SELECT content FROM blocks WHERE id='${esc(docId)}' AND type='d' LIMIT 1`)
+    return rows?.[0]?.content || ""
+  } catch {
+    return ""
+  }
 }

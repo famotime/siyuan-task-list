@@ -239,7 +239,9 @@ import DocPicker from "@/components/task-panel/scope/DocPicker.vue"
 import ExcludeManager from "@/components/task-panel/scope/ExcludeManager.vue"
 import FavoriteList from "@/components/task-panel/scope/FavoriteList.vue"
 import HistoryList from "@/components/task-panel/history/HistoryList.vue"
-import { sql } from "@/api"
+import { fetchDocTitleById } from "@/data/scope"
+import { hpathLeaf } from "@/data/hpath"
+import { BOOK_PATH, FILE_TEXT_PATH, FILES_PATH, STAR_PATH } from "@/components/_shared/icons"
 import type {
   DocEntry,
   DocSortMode,
@@ -251,11 +253,6 @@ import type {
 } from "@/data/types"
 import type { FavoriteMatchState } from "@/utils/favorite"
 import { usePlugin } from "@/main"
-
-const FILE_TEXT_PATH = "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M16 13H8 M16 17H8 M10 9H8"
-const BOOK_PATH = "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"
-const FILES_PATH = "M20 7h-3a2 2 0 0 1-2-2V2 M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l5 5v9a2 2 0 0 1-2 2Z M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"
-const STAR_PATH = "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
 
 const props = defineProps<{
   modelValue: ScopeSelection
@@ -321,17 +318,8 @@ watch(() => props.resolvedDocId, async (id) => {
     activeDocName.value = ""
     return
   }
-  try {
-    const rows = await sql(`SELECT content FROM blocks WHERE id='${id.replace(/'/g, "''")}' AND type='d' LIMIT 1`)
-    activeDocName.value = rows?.[0]?.content || ""
-  } catch {
-    activeDocName.value = ""
-  }
+  activeDocName.value = await fetchDocTitleById(id)
 }, { immediate: true })
-
-function hpathLeaf(hpath?: string): string {
-  return (hpath || "").replace(/^\/+/, "").split("/").filter(Boolean).pop() ?? ""
-}
 
 const chipMain = computed(() => {
   switch (props.modelValue.mode) {

@@ -79,6 +79,7 @@
 
 <script setup lang="ts">
 import TlIcon from "@/components/_shared/TlIcon.vue"
+import { hpathLeaf } from "@/data/hpath"
 import type { PathFavorite, StatusFilter } from "@/data/types"
 import { formatStatusFilterLabel } from "@/data/status"
 import { type FavoriteMatchState, isFavoriteMatching } from "@/utils/favorite"
@@ -95,10 +96,6 @@ const emit = defineEmits<{
 }>()
 
 const i18n = usePlugin().i18n
-
-function hpathLeaf(hpath?: string): string {
-  return (hpath || "").replace(/^\/+/, "").split("/").filter(Boolean).pop() ?? ""
-}
 
 function isItemActive(fav: PathFavorite): boolean {
   return isFavoriteMatching(fav, props.matchState)

@@ -88,10 +88,22 @@ describe("src/config.ts", () => {
 
     it("should sanitize valid statusFilter variants and fallback when invalid", () => {
       expect(sanitizeConfig({ statusFilter: "done" }).statusFilter).toBe("done")
-      expect(sanitizeConfig({ statusFilter: ["todo", "doing"] }).statusFilter).toEqual(["todo", "doing"])
+      expect(sanitizeConfig({ statusFilter: "in_progress" }).statusFilter).toBe("in_progress")
+      // 非法状态（"doing" 并非合法 TaskStatus）整串拒绝，回退默认
+      expect(sanitizeConfig({ statusFilter: "doing" as any }).statusFilter).toBe("all")
+      expect(sanitizeConfig({ statusFilter: "garbage" as any }).statusFilter).toBe("all")
+      // 数组与对象形态中非法项被剔除；合法项（含 in_progress）保留
+      expect(sanitizeConfig({ statusFilter: ["todo", "doing"] }).statusFilter).toEqual(["todo"])
+      expect(sanitizeConfig({ statusFilter: ["todo", "in_progress", "garbage"] }).statusFilter).toEqual([
+        "todo",
+        "in_progress",
+      ])
       expect(
         sanitizeConfig({ statusFilter: { statuses: ["todo"], customMarkers: ["[!]"] } }).statusFilter,
       ).toEqual({ statuses: ["todo"], customMarkers: ["[!]"] })
+      expect(
+        sanitizeConfig({ statusFilter: { statuses: ["todo", "doing"], customMarkers: ["!", 123] } }).statusFilter,
+      ).toEqual({ statuses: ["todo"], customMarkers: ["!"] })
       expect(sanitizeConfig({ statusFilter: 123 as any }).statusFilter).toBe("all")
       expect(sanitizeConfig({ statusFilter: "" as any }).statusFilter).toBe("all")
     })

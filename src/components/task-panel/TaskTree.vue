@@ -27,7 +27,7 @@
         />
         <TlIcon
           v-if="group.kind === 'doc'"
-          path="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M16 13H8 M16 17H8 M10 9H8"
+          :path="FILE_TEXT_PATH"
           class="tl-group__docicon"
         />
         <span
@@ -138,6 +138,7 @@
 <script setup lang="ts">
 import type { TaskGroup, TaskItem } from "@/data/types"
 import TaskRow from "@/components/task-panel/TaskRow.vue"
+import { FILE_TEXT_PATH, STAR_PATH } from "@/components/_shared/icons"
 import TlIcon from "@/components/_shared/TlIcon.vue"
 import { escapeHtml, highlightText } from "@/utils/text"
 import { collectGroupKeys } from "@/utils/tree"
@@ -227,7 +228,6 @@ function countTooltip(group: TaskGroup): string {
 const ICON_CHEVRONS_DOWN = "m7 6 5 5 5-5 M7 13l5 5 5-5"
 const ICON_CHEVRONS_UP = "m17 11-5-5-5 5 M17 18l-5-5-5 5"
 const ICON_EXCLUDE = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20 M4.93 4.93l14.14 14.14"
-const STAR_PATH = "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
 
 function canFavoriteDoc(group: TaskGroup): boolean {
   return group.kind === "doc"
