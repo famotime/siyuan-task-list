@@ -17,3 +17,17 @@ export function collectGroupKeys(group: TaskGroup): string[] {
   walk(group)
   return keys
 }
+
+/**
+ * 收集分组森林中全部节点的 key（含各级后代）。
+ * 用于折叠键修剪：全量分组树中出现的 key 才是仍有效的折叠键。
+ */
+export function collectGroupKeySet(groups: TaskGroup[]): Set<string> {
+  const keys = new Set<string>()
+  for (const group of groups) {
+    for (const key of collectGroupKeys(group)) {
+      keys.add(key)
+    }
+  }
+  return keys
+}

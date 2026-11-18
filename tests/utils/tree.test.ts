@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { collectGroupKeys } from "@/utils/tree"
+import { collectGroupKeySet, collectGroupKeys } from "@/utils/tree"
 import type { TaskGroup } from "@/data/types"
 
 function createMockGroup(key: string, children: TaskGroup[] = []): TaskGroup {
@@ -30,6 +30,22 @@ describe("src/utils/tree.ts", () => {
         createMockGroup("h-2"),
       ])
       expect(collectGroupKeys(g)).toEqual(["doc-1", "h-1", "h-1-1", "h-2"])
+    })
+  })
+
+  describe("collectGroupKeySet", () => {
+    it("should collect keys across a group forest into a set", () => {
+      const forest = [
+        createMockGroup("doc-1", [
+          createMockGroup("h-1"),
+        ]),
+        createMockGroup("doc-2"),
+      ]
+      expect(collectGroupKeySet(forest)).toEqual(new Set(["doc-1", "h-1", "doc-2"]))
+    })
+
+    it("should return an empty set for an empty forest", () => {
+      expect(collectGroupKeySet([])).toEqual(new Set())
     })
   })
 })

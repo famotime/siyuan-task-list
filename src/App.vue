@@ -81,7 +81,7 @@
           :groups="groups"
           :folded="folded"
           :can-exclude="canExclude"
-          :keyword="keyword"
+          :keyword="keywordFilter"
           :count-unfinished="countUnfinished"
           :click-status-menu="clickStatusMenu"
           :favorited-doc-ids="favoritedDocIds"
@@ -117,7 +117,7 @@ import { addHistoryRecord, markHistoryUndone, sanitizeHistory } from "@/data/his
 import { extractCustomMarkers, statusFiltersEqual } from "@/data/status"
 import { MarkerWriteController, type MarkerWriteTaskRef } from "@/state/markerWrites"
 import { createDefaultDocFavorite, isFavoriteMatching, arraysEqual } from "@/utils/favorite"
-import { collectGroupKeys } from "@/utils/tree"
+import { collectGroupKeySet, collectGroupKeys } from "@/utils/tree"
 import {
   buildTaskGroups,
   collectTasks,
@@ -142,6 +142,9 @@ const i18n = plugin.i18n
 const scope = ref<ScopeSelection>({ ...plugin.config.scope })
 const statusFilter = ref<StatusFilter>(plugin.config.statusFilter ?? "all")
 const keyword = ref("")
+/** 防抖后的过滤关键字：输入框即时回显，分组重算按 200ms 节流 */
+const keywordFilter = ref("")
+let keywordTimer: ReturnType<typeof setTimeout> | undefined
 const notebooks = ref<{ id: string, name: string }[]>([])
 const favorites = ref<PathFavorite[]>([])
 const collection = ref<TaskCollection | null>(null)
@@ -172,7 +175,7 @@ const groups = computed<TaskGroup[]>(() => {
   if (!collection.value) {
     return []
   }
-  const baseTasks = filterTasksByKeyword(collection.value.tasks, keyword.value)
+  const baseTasks = filterTasksByKeyword(collection.value.tasks, keywordFilter.value)
   return buildTaskGroups(baseTasks, collection.value.notebookNames, i18n.untitledGroup, {
     showHeadings: showHeadings.value,
     headingLevels: headingLevels.value,
@@ -278,6 +281,8 @@ async function refresh() {
     truncated.value = result.truncated
     // 索引延迟窗口保护：刷新后短时保留刚写回的勾选状态与尚未落盘的前台修改
     markerWrites.retainOnRefresh(result.tasks)
+    // 折叠键修剪：文档/笔记本不再产生分组时移除其折叠 key，防止 config.json 无限累积
+    pruneFoldedKeys()
     // 注意：refresh 内严禁写插件存储——每次写盘都会触发内核存储变更广播，
     // 极易与面板刷新形成自激励循环（范围持久化仅在 scope watch 中防抖执行）
   } catch (error: any) {
@@ -300,6 +305,33 @@ function scheduleRefresh(delay = 500) {
   debounceTimer = setTimeout(() => {
     refresh()
   }, delay)
+}
+
+/**
+ * 修剪折叠键：以「全量分组树」为准——忽略关键字与状态筛选、标题层级全开，
+ * 使折叠态不因搜索/筛选/层级开关而丢失；文档或笔记本不再产生分组时其 key 移除，
+ * 防止 config.json 中陈旧 key 无限累积。
+ */
+function pruneFoldedKeys() {
+  if (!collection.value || folded.value.size === 0) {
+    return
+  }
+  const fullGroups = buildTaskGroups(
+    collection.value.tasks,
+    collection.value.notebookNames,
+    i18n.untitledGroup,
+    {
+      showHeadings: true,
+      headingLevels: [1, 2, 3, 4, 5, 6],
+      docSort: docSort.value,
+      docMetas: collection.value.docMetas,
+    },
+  )
+  const validKeys = collectGroupKeySet(fullGroups)
+  const next = [...folded.value].filter((key) => validKeys.has(key))
+  if (next.length !== folded.value.size) {
+    folded.value = new Set(next)
+  }
 }
 
 function onUpdateMarker(task: MarkerWriteTaskRef, newMarker: string) {
@@ -498,6 +530,7 @@ onUnmounted(() => {
     (plugin as any).onConfigUpdated = undefined
   }
   clearTimeout(debounceTimer)
+  clearTimeout(keywordTimer)
   if (saveTimer) {
     flushScopeAndStatusSave()
   }
@@ -595,6 +628,14 @@ watch(statusFilter, () => {
 // 汇总上限改动：重新读库（与范围刷新共用同一防抖计时，启动期赋值自动合并为单次刷新）
 watch(limit, () => {
   scheduleRefresh(100)
+})
+
+// 关键字过滤防抖：避免每次按键全量重跑 buildTaskGroups（大库下输入卡顿）
+watch(keyword, () => {
+  clearTimeout(keywordTimer)
+  keywordTimer = setTimeout(() => {
+    keywordFilter.value = keyword.value
+  }, 200)
 })
 
 // 视图状态（标题层级开关 / 折叠态 / 文档排序）改动：防抖持久化。几个 ref 均以整体替换
