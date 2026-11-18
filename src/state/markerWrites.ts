@@ -201,7 +201,7 @@ export class MarkerWriteController {
       const timestamp = this.now()
       this.deps.recordHistory(toSave.map((item) => ({
         id: this.deps.genHistoryId?.()
-          ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          ?? `${timestamp}-${Math.random().toString(36).slice(2, 7)}`,
         taskId: item.id,
         rootId: item.task.rootId,
         docTitle: item.task.hpath || "",

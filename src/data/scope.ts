@@ -298,12 +298,6 @@ export async function listDocsOfNotebook(box: string): Promise<DocEntry[]> {
   }))
 }
 
-/** 检查文档 id 是否真实存在（activeDoc 档在切换文档后校验） */
-export async function docExists(docId: string): Promise<boolean> {
-  const rows = await sql(`SELECT id FROM blocks WHERE type='d' AND id='${esc(docId)}' LIMIT 1`)
-  return rows.length > 0
-}
-
 /** 文档根块（.sy）定位信息：范围校准、收藏回溯与标题回显共用 */
 export interface DocBlockInfo {
   id: string

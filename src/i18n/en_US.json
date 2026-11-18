@@ -87,6 +87,8 @@
   "emptyHistory": "No operation history",
   "clearHistory": "Clear history",
   "clearHistoryConfirm": "Are you sure you want to clear all operation history?",
+  "confirm": "Confirm",
+  "cancel": "Cancel",
   "undo": "Undo",
   "undone": "Undone",
   "timeJustNow": "Just now",

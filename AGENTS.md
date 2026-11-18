@@ -46,8 +46,9 @@ pnpm dev
   - `order.ts`: 绝对文档序解析与降级兜底。
   - `scope.ts`: 汇总范围转译为 SQL、排除路径解析规范化与文档块信息/标题下沉查询。
   - `tasks.ts`: 数据汇集编排、树形嵌套排序与多级分组构建。
+  - `history.ts`: 任务状态变更历史清洗、裁剪与相对时间格式化。
 - `src/state/`: 无 DOM 状态控制层（`markerWrites.ts`：任务勾选乐观更新/防抖落盘/失败回滚状态机）。
 - `src/utils/`: 通用纯函数工具库（`html.ts`, `text.ts`, `favorite.ts`, `tree.ts`, `sql.ts`）。
-- `src/components/task-panel/`: Vue 3 任务面板组件（`ScopeBar.vue`, `FilterBar.vue`, `TaskTree.vue`, `TaskRow.vue`，及 `scope/` 子面板与 `scope/useDocList.ts`）；共享图标常量收口于 `src/components/_shared/icons.ts`。
+- `src/components/task-panel/`: Vue 3 任务面板组件（`ScopeBar.vue`, `FilterBar.vue`, `TaskTree.vue`, `TaskRow.vue`，及 `scope/` 子面板、`filter/StatusFilterSelect.vue`、`TaskStatusMenu.vue`、`history/HistoryList.vue` 与 `scope/useDocList.ts`）；共享图标常量收口于 `src/components/_shared/icons.ts`。
 - `tests/`: Vitest 自动化单元测试套件（15 个测试文件，170 个测试用例）。
 - 详尽架构说明参见 [docs/project-structure.md](file:///d:/MyCodingProjects/siyuan-task-list/docs/project-structure.md)。

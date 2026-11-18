@@ -121,7 +121,7 @@ import type {
   TaskHistoryItem,
   TaskItem,
 } from "@/data/types"
-import { HISTORY_STORAGE_NAME } from "@/index"
+import { HISTORY_STORAGE_NAME } from "@/config"
 import { usePlugin } from "@/main"
 
 const plugin = usePlugin()

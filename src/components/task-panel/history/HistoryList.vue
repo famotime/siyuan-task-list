@@ -21,14 +21,14 @@
               class="tl-btn tl-btn--danger tl-btn--mini"
               @click="onClearConfirm"
             >
-              {{ i18n.presetDone || "确定" }}
+              {{ i18n.confirm || "确定" }}
             </button>
             <button
               type="button"
               class="tl-btn tl-btn--secondary tl-btn--mini"
               @click="confirmingClear = false"
             >
-              取消
+              {{ i18n.cancel || "取消" }}
             </button>
           </div>
           <button

@@ -3,6 +3,7 @@ import { Plugin, Setting } from "siyuan"
 import {
   DEFAULT_CONFIG,
   DOCK_TYPE,
+  HISTORY_STORAGE_NAME,
   sanitizeConfig,
   STORAGE_NAME,
   type TaskListConfig,
@@ -12,8 +13,6 @@ import { pushErrMsg } from "@/api"
 import "@/index.scss"
 
 export type { TaskListConfig } from "@/config"
-
-export const HISTORY_STORAGE_NAME = "history.json"
 
 /** 设置项元数据：构建（initSetting）与 Tooltip 绑定（bindSettingTooltips）同源消费，消除按下标隐式耦合 */
 interface SwitchItemMeta {

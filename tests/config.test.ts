@@ -98,12 +98,17 @@ describe("src/config.ts", () => {
         "todo",
         "in_progress",
       ])
+      // 对象形态以 "types" 为准（与 StatusFilterConfig / StatusFilterSelect 产出一致）
       expect(
-        sanitizeConfig({ statusFilter: { statuses: ["todo"], customMarkers: ["[!]"] } }).statusFilter,
-      ).toEqual({ statuses: ["todo"], customMarkers: ["[!]"] })
+        sanitizeConfig({ statusFilter: { types: ["todo"], customMarkers: ["!"] } }).statusFilter,
+      ).toEqual({ types: ["todo"], customMarkers: ["!"] })
+      // 兼容读取历史 "statuses" 键，回写统一为 "types"
       expect(
         sanitizeConfig({ statusFilter: { statuses: ["todo", "doing"], customMarkers: ["!", 123] } }).statusFilter,
-      ).toEqual({ statuses: ["todo"], customMarkers: ["!"] })
+      ).toEqual({ types: ["todo"], customMarkers: ["!"] })
+      // "all" 仅是单值预设，不是合法成员；成员全非法时整体回退默认
+      expect(sanitizeConfig({ statusFilter: ["all", "todo"] }).statusFilter).toEqual(["todo"])
+      expect(sanitizeConfig({ statusFilter: { types: ["doing"] } }).statusFilter).toBe("all")
       expect(sanitizeConfig({ statusFilter: 123 as any }).statusFilter).toBe("all")
       expect(sanitizeConfig({ statusFilter: "" as any }).statusFilter).toBe("all")
     })

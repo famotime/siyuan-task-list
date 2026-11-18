@@ -7,10 +7,12 @@ import type {
   PathFavorite,
   ScopeSelection,
   StatusFilter,
+  StatusFilterConfig,
   TaskStatus,
 } from "@/data/types"
 
 export const STORAGE_NAME = "config.json"
+export const HISTORY_STORAGE_NAME = "history.json"
 export const DOCK_TYPE = "tasklist-dock"
 
 export interface TaskListConfig {
@@ -84,28 +86,35 @@ export function sanitizeConfig(
   }
 
   // 合法状态集与 data/status.ts 的五类状态保持同源，避免常量漂移（曾混入非法 "doing"）
+  // 注意："all" 只是单值筛选的预设，不能作为数组/对象形态中的成员（否则会过滤掉所有任务）
   const VALID_TASK_STATUSES = new Set<string>(["all", ...ALL_TASK_STATUSES])
   if (typeof saved.statusFilter === "string" && VALID_TASK_STATUSES.has(saved.statusFilter)) {
     result.statusFilter = saved.statusFilter as StatusFilter
   } else if (Array.isArray(saved.statusFilter)) {
     const validArray = saved.statusFilter.filter(
-      (s: any) => typeof s === "string" && VALID_TASK_STATUSES.has(s),
+      (s: any) => typeof s === "string" && ALL_TASK_STATUSES.includes(s as TaskStatus),
     ) as TaskStatus[]
     if (validArray.length > 0) {
       result.statusFilter = validArray
     }
-  } else if (
-    saved.statusFilter
-    && typeof saved.statusFilter === "object"
-    && Array.isArray(saved.statusFilter.statuses)
-  ) {
-    const validStatuses = saved.statusFilter.statuses.filter(
-      (s: any) => typeof s === "string" && VALID_TASK_STATUSES.has(s),
+  } else if (saved.statusFilter && typeof saved.statusFilter === "object") {
+    // 成员键与 StatusFilterConfig / StatusFilterSelect 产出一致取 "types"；
+    // 兼容读取历史 "statuses" 键，回写统一为 "types"
+    const rawTypes: unknown[] = Array.isArray(saved.statusFilter.types)
+      ? saved.statusFilter.types
+      : Array.isArray(saved.statusFilter.statuses)
+        ? saved.statusFilter.statuses
+        : []
+    const validTypes = rawTypes.filter(
+      (s: any) => typeof s === "string" && ALL_TASK_STATUSES.includes(s as TaskStatus),
     ) as TaskStatus[]
-    if (validStatuses.length > 0) {
-      const cfg: any = { statuses: validStatuses }
+    if (validTypes.length > 0) {
+      const cfg: StatusFilterConfig = { types: validTypes }
       if (Array.isArray(saved.statusFilter.customMarkers)) {
-        cfg.customMarkers = saved.statusFilter.customMarkers.filter((m: any) => typeof m === "string")
+        const markers = saved.statusFilter.customMarkers.filter((m: any) => typeof m === "string")
+        if (markers.length > 0) {
+          cfg.customMarkers = markers
+        }
       }
       result.statusFilter = cfg
     }

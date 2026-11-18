@@ -33,6 +33,7 @@ graph TD
     ScopeBar --> FavoriteList[收藏列表 scope/FavoriteList.vue]
     ScopeBar --> DocPicker[文档选择器 scope/DocPicker.vue]
     ScopeBar --> ExcludeManager[排除管理 scope/ExcludeManager.vue]
+    ScopeBar --> HistoryList[历史面板 history/HistoryList.vue]
     DocPicker -.复用.-> UseDocList[文档列表逻辑 scope/useDocList.ts]
     ExcludeManager -.复用.-> UseDocList
 
@@ -66,6 +67,7 @@ graph TD
 - `src/data/order.ts`：获取块在文档中的 AST 绝对文档序（`resolveDocBlockOrders`），支持 Kramdown 降级兜底。
 - `src/data/scope.ts`：汇总范围转译为 SQL 查询（`buildTaskQuery`）、排除路径解析与规范化（`parseExcludePath`, `normalizeExcludePaths`, `excludeFullPath`, `appendExcludeInput`）、文档根块信息与标题下沉查询（`fetchDocBlockInfo`, `fetchDocTitleById`）以及笔记本文档列表（`listDocsOfNotebook`）。
 - `src/data/tasks.ts`：任务生命周期取数编排（`collectTasks`）、局部任务树嵌套排序（`buildAndSortTaskTree`）、分组树组装与空组剪枝（`buildTaskGroups`）。
+- `src/data/history.ts`：任务状态变更历史的清洗防御、追加裁剪、撤销标记与相对时间格式化（`sanitizeHistory`, `addHistoryRecord`, `formatRelativeTime`）。
 
 ### 2.3 状态控制层 (`src/state/`)
 
@@ -81,16 +83,18 @@ graph TD
 
 ### 2.5 UI 组件层 (`src/components/`)
 
-- `src/App.vue`：主状态协调器。管理全局响应式状态、WebSocket 变动监听、范围校准、收藏与历史管理；任务勾选的乐观更新/防抖落盘/回滚机制委托给 `src/state/markerWrites.ts` 状态机，本层仅保留接线。
+- `src/App.vue`：主状态协调器。管理全局响应式状态、`switch-protyle` 文档切换监听、范围校准、收藏与历史管理；任务勾选的乐观更新/防抖落盘/回滚机制委托给 `src/state/markerWrites.ts` 状态机，本层仅保留接线。
 - `src/components/_shared/`：
   - `TlIcon.vue`：SVG 矢量图标渲染。
   - `TlPopover.vue`：基于 Teleport 的轻量浮层定位与边界自适应弹窗。
   - `icons.ts`：共享 SVG path 图标常量单一来源（文档、收藏星、笔记本、任务状态、编辑笔等），由 `tests/components/icons.test.ts` 快照锁定。
 - `src/components/task-panel/`：
   - `ScopeBar.vue`：范围控制栏顶层容器与 Chip 摘要展示。
-  - `FilterBar.vue`：三态过滤（全部/未完成/已完成）、搜索输入框与标题层级选择器。
+  - `FilterBar.vue`：状态筛选下拉（`filter/StatusFilterSelect.vue`，支持预设与多状态/自定义标记组合）、搜索输入框与标题层级选择器。
   - `TaskTree.vue`：递归树形视图容器，支持多级折叠与展开全部。
   - `TaskRow.vue`：任务项单行组件，呈现自定义标记与实时关键词高亮。
+  - `TaskStatusMenu.vue`：任务状态轻量切换菜单（左键/右键呼出，含自定义单字符输入入口）。
+  - `history/HistoryList.vue`：操作历史面板（跳转高亮定位、一键撤销、确认清空）。
 - `src/components/task-panel/scope/`：
   - `useDocList.ts`：文档选择列表组合式逻辑（按笔记本加载缓存、关键字过滤、300 条展示截断），DocPicker 与 ExcludeManager 共用。
   - `DocPicker.vue`：可复用的笔记本内文档搜索选择器（支持上下键无障碍导航）。
