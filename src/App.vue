@@ -112,13 +112,11 @@ import {
   pushMsg,
   updateTaskListItemMarker,
 } from "@/api"
-import { normalizeExcludePaths, fetchDocBlockInfo, normalizeScope, type ScopeNoticeCode } from "@/data/scope"
+import { normalizeExcludePaths, fetchDocBlockInfo, normalizeScope, scopeEquals, type ScopeNoticeCode } from "@/data/scope"
 import { addHistoryRecord, markHistoryUndone, sanitizeHistory } from "@/data/history"
+import { extractCustomMarkers, statusFiltersEqual } from "@/data/status"
 import { MarkerWriteController, type MarkerWriteTaskRef } from "@/state/markerWrites"
-import {
-  extractCustomMarkers,
-} from "@/data/status"
-import { createDefaultDocFavorite, isFavoriteMatching } from "@/utils/favorite"
+import { createDefaultDocFavorite, isFavoriteMatching, arraysEqual } from "@/utils/favorite"
 import { collectGroupKeys } from "@/utils/tree"
 import {
   buildTaskGroups,
@@ -406,13 +404,50 @@ function onSwitchProtyle(event: CustomEvent<any>) {
   }
 }
 
+/** 集合内容等价（长度与成员一致；持久化来源为 Set 展开数组，无重复项） */
+function sameStringSet(keys: string[], set: Set<string>): boolean {
+  if (keys.length !== set.size) {
+    return false
+  }
+  return keys.every((key) => set.has(key))
+}
+
 onMounted(async () => {
   plugin.eventBus.on("switch-protyle", onSwitchProtyle)
-  // 监听插件设置保存通知，即时响应排序等首选项变更
+  // 监听插件设置保存与跨实例配置同步通知，全字段回灌面板视图状态
   ;(plugin as any).onConfigUpdated = (cfg: any) => {
     sortTodoFirst.value = Boolean(cfg.sortTodoFirst)
     countUnfinished.value = Boolean(cfg.countUnfinished)
     clickStatusMenu.value = Boolean(cfg.clickStatusMenu)
+    // 以下字段等值跳过：防止「回灌赋值 → 触发持久化 → 再次广播」的回显循环，
+    // 并避免本地 flush 用过期 ref 值整包覆盖远端实例的修改
+    if (typeof cfg.limit === "number" && cfg.limit !== limit.value) {
+      limit.value = cfg.limit
+    }
+    if (!scopeEquals(cfg.scope, scope.value)) {
+      scope.value = normalizeScope(cfg.scope, scope.value)
+    }
+    if (!statusFiltersEqual(cfg.statusFilter, statusFilter.value)) {
+      statusFilter.value = cfg.statusFilter ?? "all"
+    }
+    if (cfg.showHeadings !== showHeadings.value) {
+      showHeadings.value = cfg.showHeadings !== false
+    }
+    if (!arraysEqual(cfg.headingLevels, headingLevels.value)) {
+      headingLevels.value = Array.isArray(cfg.headingLevels) && cfg.headingLevels.length > 0
+        ? [...cfg.headingLevels]
+        : [1, 2, 3, 4, 5, 6]
+    }
+    const remoteFolded: string[] = Array.isArray(cfg.foldedKeys) ? cfg.foldedKeys : []
+    if (!sameStringSet(remoteFolded, folded.value)) {
+      folded.value = new Set(remoteFolded)
+    }
+    if ((cfg.docSort ?? "updated-desc") !== docSort.value) {
+      docSort.value = cfg.docSort ?? "updated-desc"
+    }
+    if (JSON.stringify(Array.isArray(cfg.favorites) ? cfg.favorites : []) !== JSON.stringify(favorites.value)) {
+      favorites.value = Array.isArray(cfg.favorites) ? [...cfg.favorites] : []
+    }
   }
   // 面板挂载可能早于插件 onload 的配置加载完成，先等待再初始化范围与视图状态
   await (plugin as any).readyPromise?.catch?.(() => {})
