@@ -2,6 +2,7 @@
  * 插件配置定义与规范化校验。
  */
 import { ALL_TASK_STATUSES } from "@/data/status"
+import { normalizeScope } from "@/data/scope"
 import type {
   DocSortMode,
   PathFavorite,
@@ -149,10 +150,9 @@ export function sanitizeConfig(
     result.limit = Math.min(Math.floor(saved.limit), 100000)
   }
 
-  const VALID_SCOPE_MODES = new Set(["activeDoc", "path", "notebook", "all"])
-  if (saved.scope && typeof saved.scope === "object" && VALID_SCOPE_MODES.has(saved.scope.mode)) {
-    result.scope = { ...saved.scope }
-  }
+  // ScopeSelection 深度规范化：mode→字段矩阵唯一来源（data/scope.ts），
+  // 脏字段（类型不符/越档字段）一律收敛，杜绝透传进查询与持久化
+  result.scope = normalizeScope(saved.scope, result.scope)
 
   const statusFilter = sanitizeStatusFilterValue(saved.statusFilter)
   if (statusFilter !== undefined) {

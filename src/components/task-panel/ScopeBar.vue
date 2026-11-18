@@ -239,7 +239,7 @@ import DocPicker from "@/components/task-panel/scope/DocPicker.vue"
 import ExcludeManager from "@/components/task-panel/scope/ExcludeManager.vue"
 import FavoriteList from "@/components/task-panel/scope/FavoriteList.vue"
 import HistoryList from "@/components/task-panel/history/HistoryList.vue"
-import { fetchDocTitleById } from "@/data/scope"
+import { fetchDocTitleById, normalizeScope } from "@/data/scope"
 import { hpathLeaf } from "@/data/hpath"
 import { BOOK_PATH, FILE_TEXT_PATH, FILES_PATH, STAR_PATH } from "@/components/_shared/icons"
 import type {
@@ -387,7 +387,8 @@ const currentMatchState = computed<FavoriteMatchState>(() => ({
 }))
 
 function patch(part: Partial<ScopeSelection>) {
-  emit("update:modelValue", { ...props.modelValue, ...part })
+  // 统一经 normalizeScope 产出：档位字段矩阵收敛，脏字段不进入持久化
+  emit("update:modelValue", normalizeScope({ ...props.modelValue, ...part }))
 }
 
 function onModeChange(mode: ScopeMode) {
@@ -403,7 +404,7 @@ function onModeChange(mode: ScopeMode) {
     next.path = props.modelValue.path
     next.hpath = props.modelValue.hpath
   }
-  emit("update:modelValue", next)
+  emit("update:modelValue", normalizeScope(next))
 }
 
 watch(popoverOpen, async (open) => {
@@ -415,7 +416,7 @@ watch(popoverOpen, async (open) => {
 
 function pickDoc(doc: DocEntry) {
   popoverOpen.value = false
-  emit("update:modelValue", {
+  emit("update:modelValue", normalizeScope({
     mode: "path",
     docId: doc.id,
     box: doc.box,
@@ -424,7 +425,7 @@ function pickDoc(doc: DocEntry) {
     includeSubdocs: props.modelValue.includeSubdocs ?? false,
     includeLinked: props.modelValue.includeLinked ?? false,
     excludePaths: props.modelValue.excludePaths,
-  })
+  }))
 }
 
 function pickFavorite(fav: PathFavorite) {

@@ -177,6 +177,26 @@ describe("src/config.ts", () => {
       expect(config.scope.mode).toBe("activeDoc")
     })
 
+    it("should sanitize dirty scope fields through the mode field matrix", () => {
+      // 越档字段与类型不符字段一律收敛，不得透传进查询与持久化
+      expect(sanitizeConfig({
+        scope: {
+          mode: "activeDoc",
+          docId: 123 as any,
+          box: "b1",
+          includeLinked: "yes" as any,
+          excludePaths: ["/docs/a", 42 as any],
+        },
+      }).scope).toEqual({ mode: "activeDoc", includeLinked: false, excludePaths: ["/docs/a"] })
+
+      expect(sanitizeConfig({
+        scope: { mode: "notebook", box: "b1", docId: "d1", includeLinked: true },
+      }).scope).toEqual({ mode: "notebook", box: "b1" })
+
+      // 非对象 scope 回退默认
+      expect(sanitizeConfig({ scope: "path" as any }).scope).toEqual(DEFAULT_CONFIG.scope)
+    })
+
     it("should fallback docSort to default when invalid", () => {
       expect(sanitizeConfig({ docSort: "unknown-sort" }).docSort).toBe("updated-desc")
       expect(sanitizeConfig({ docSort: 123 as any }).docSort).toBe("updated-desc")

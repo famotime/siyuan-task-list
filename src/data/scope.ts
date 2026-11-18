@@ -12,6 +12,7 @@ import { sql, sqlWithMeta } from "@/api"
 import { chunk, esc, inList } from "@/utils/sql"
 import type {
   DocEntry,
+  ScopeMode,
   ScopeSelection,
 } from "@/data/types"
 
@@ -272,6 +273,78 @@ export function normalizeExcludePaths(paths: string[]): string[] {
     out.push(p)
   }
   return out
+}
+
+const SCOPE_MODES: readonly ScopeMode[] = ["activeDoc", "path", "notebook", "all"]
+
+/** 收敛可选字符串字段：非字符串或空串一律归 undefined */
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined
+}
+
+/**
+ * ScopeSelection 深度规范化：mode→字段存在性矩阵的唯一来源。
+ * 四档字段矩阵（与 buildTaskQuery 的谓词消费严格对齐）：
+ * - activeDoc：mode + includeLinked + excludePaths（docId 查询时解析，不持久化）
+ * - path：box/docId/path/hpath 可选（尚未选择文档时为 undefined），includeSubdocs/includeLinked 缺省 false
+ * - notebook：box + excludePaths
+ * - all：excludePaths
+ * excludePaths 四档均保留（切换档位不丢排除清单），仅 notebook/all 档参与查询谓词。
+ * 非法 mode 回退 fallback.mode；字段一律防御性收敛，杜绝脏数据进入查询与持久化。
+ */
+export function normalizeScope(
+  raw: unknown,
+  fallback: ScopeSelection = { mode: "activeDoc", includeLinked: false },
+): ScopeSelection {
+  if (!raw || typeof raw !== "object") {
+    return normalizeScope(fallback)
+  }
+  const rawObj = raw as Record<string, unknown>
+  const mode = SCOPE_MODES.includes(rawObj.mode as ScopeMode)
+    ? rawObj.mode as ScopeMode
+    : fallback.mode
+  const excludePaths = normalizeExcludePaths(
+    Array.isArray(rawObj.excludePaths)
+      ? rawObj.excludePaths.filter((p): p is string => typeof p === "string")
+      : [],
+  )
+  const base = {
+    mode,
+    excludePaths: excludePaths.length > 0 ? excludePaths : undefined,
+  }
+  switch (mode) {
+    case "activeDoc":
+      return { ...base, includeLinked: rawObj.includeLinked === true }
+    case "path":
+      return {
+        ...base,
+        box: optionalString(rawObj.box),
+        docId: optionalString(rawObj.docId),
+        path: optionalString(rawObj.path),
+        hpath: optionalString(rawObj.hpath),
+        includeSubdocs: rawObj.includeSubdocs === true,
+        includeLinked: rawObj.includeLinked === true,
+      }
+    case "notebook":
+      return { ...base, box: optionalString(rawObj.box) }
+    case "all":
+      return { ...base }
+  }
+}
+
+/**
+ * 判断两个范围选择是否语义等价：经 normalizeScope 规范化后比较。
+ * 字段顺序与 undefined 字段差异不影响等价判定；用于跨实例配置同步的等值跳过，
+ * 防止「回灌赋值 → 触发持久化 → 再次广播」的回显循环。
+ */
+export function scopeEquals(a?: ScopeSelection, b?: ScopeSelection): boolean {
+  if (a === b) {
+    return true
+  }
+  if (!a || !b) {
+    return false
+  }
+  return JSON.stringify(normalizeScope(a)) === JSON.stringify(normalizeScope(b))
 }
 
 /** 排除路径显示拼装：有笔记本名时补 "/笔记本名" 前缀（与 parseExcludePath 显示规则一致） */

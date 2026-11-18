@@ -112,7 +112,7 @@ import {
   pushMsg,
   updateTaskListItemMarker,
 } from "@/api"
-import { normalizeExcludePaths, fetchDocBlockInfo, type ScopeNoticeCode } from "@/data/scope"
+import { normalizeExcludePaths, fetchDocBlockInfo, normalizeScope, type ScopeNoticeCode } from "@/data/scope"
 import { addHistoryRecord, markHistoryUndone, sanitizeHistory } from "@/data/history"
 import { MarkerWriteController, type MarkerWriteTaskRef } from "@/state/markerWrites"
 import {
@@ -416,7 +416,7 @@ onMounted(async () => {
   }
   // 面板挂载可能早于插件 onload 的配置加载完成，先等待再初始化范围与视图状态
   await (plugin as any).readyPromise?.catch?.(() => {})
-  scope.value = { ...plugin.config.scope }
+  scope.value = normalizeScope(plugin.config.scope)
   statusFilter.value = plugin.config.statusFilter ?? "all"
   showHeadings.value = plugin.config.showHeadings !== false
   headingLevels.value = Array.isArray(plugin.config.headingLevels) && plugin.config.headingLevels.length > 0
@@ -499,10 +499,7 @@ async function validateAndCalibrateScope(): Promise<void> {
   if (scope.value.mode === "notebook") {
     const boxValid = scope.value.box ? notebooks.value.some((nb) => nb.id === scope.value.box) : false
     if (!boxValid) {
-      scope.value = {
-        mode: "activeDoc",
-        includeLinked: scope.value.includeLinked ?? false,
-      }
+      scope.value = normalizeScope({ mode: "activeDoc", includeLinked: scope.value.includeLinked === true })
     }
   } else if (scope.value.mode === "path") {
     const boxValid = scope.value.box ? notebooks.value.some((nb) => nb.id === scope.value.box) : false
@@ -526,10 +523,7 @@ async function validateAndCalibrateScope(): Promise<void> {
       }
     }
     if (!boxValid || !docValid) {
-      scope.value = {
-        mode: "activeDoc",
-        includeLinked: scope.value.includeLinked ?? false,
-      }
+      scope.value = normalizeScope({ mode: "activeDoc", includeLinked: scope.value.includeLinked === true })
     }
   }
 }
@@ -607,10 +601,10 @@ function onExcludeDoc(group: TaskGroup) {
       || ""
   const fullPath = nbName ? `/${nbName}${hpath}` : hpath
 
-  scope.value = {
+  scope.value = normalizeScope({
     ...scope.value,
     excludePaths: normalizeExcludePaths([...(scope.value.excludePaths ?? []), fullPath]),
-  }
+  })
 }
 
 // ---------- 常用路径收藏 ----------
@@ -727,7 +721,7 @@ function onToggleFavorite() {
 }
 
 function onApplyFavorite(fav: PathFavorite) {
-  scope.value = {
+  scope.value = normalizeScope({
     mode: "path",
     docId: fav.docId,
     box: fav.box,
@@ -736,7 +730,7 @@ function onApplyFavorite(fav: PathFavorite) {
     includeSubdocs: fav.includeSubdocs ?? false,
     includeLinked: fav.includeLinked ?? false,
     excludePaths: scope.value.excludePaths,
-  }
+  })
   statusFilter.value = fav.status
   showHeadings.value = fav.showHeadings
   headingLevels.value = [...fav.headingLevels]

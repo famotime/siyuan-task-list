@@ -6,7 +6,9 @@ import {
   fetchDocBlockInfo,
   fetchDocTitleById,
   normalizeExcludePaths,
+  normalizeScope,
   parseExcludePath,
+  scopeEquals,
 } from "@/data/scope"
 import * as api from "@/api"
 
@@ -295,6 +297,114 @@ describe("src/data/scope.ts", () => {
         limit: 100,
       })
       expect(scopeNotices).toEqual(["linkedTruncated"])
+    })
+  })
+
+  describe("normalizeScope", () => {
+    it("should enforce the activeDoc field matrix (docId is resolved at query time)", () => {
+      expect(normalizeScope({
+        mode: "activeDoc",
+        docId: "d1",
+        box: "b1",
+        includeLinked: true,
+        includeSubdocs: true,
+      })).toEqual({ mode: "activeDoc", includeLinked: true })
+    })
+
+    it("should keep optional path fields and coerce booleans", () => {
+      expect(normalizeScope({
+        mode: "path",
+        box: "b1",
+        docId: "d1",
+        path: "/d1.sy",
+        hpath: "/D1",
+        includeSubdocs: "yes",
+        includeLinked: 1,
+      })).toEqual({
+        mode: "path",
+        box: "b1",
+        docId: "d1",
+        path: "/d1.sy",
+        hpath: "/D1",
+        includeSubdocs: false,
+        includeLinked: false,
+      })
+    })
+
+    it("should allow an unfinished path scope (doc not picked yet)", () => {
+      expect(normalizeScope({ mode: "path" })).toEqual({
+        mode: "path",
+        includeSubdocs: false,
+        includeLinked: false,
+      })
+    })
+
+    it("should enforce the notebook and all field matrices", () => {
+      expect(normalizeScope({
+        mode: "notebook",
+        box: "b1",
+        docId: "d1",
+        includeLinked: true,
+      })).toEqual({ mode: "notebook", box: "b1" })
+      expect(normalizeScope({
+        mode: "all",
+        box: "b1",
+        docId: "d1",
+        includeLinked: true,
+      })).toEqual({ mode: "all" })
+    })
+
+    it("should fall back to fallback.mode for invalid modes and non-object raw", () => {
+      expect(normalizeScope({ mode: "bogus", box: "b1" }, { mode: "notebook", box: "b0" })).toEqual({
+        mode: "notebook",
+        box: "b1",
+      })
+      expect(normalizeScope(null)).toEqual({ mode: "activeDoc", includeLinked: false })
+      expect(normalizeScope(undefined, { mode: "all" })).toEqual({ mode: "all" })
+    })
+
+    it("should sanitize dirty excludePaths in every mode", () => {
+      expect(normalizeScope({
+        mode: "notebook",
+        box: "b1",
+        excludePaths: ["docs/a", 42, "/docs/b/", "", "/"],
+      })).toEqual({ mode: "notebook", box: "b1", excludePaths: ["/docs/a", "/docs/b"] })
+      expect(normalizeScope({ mode: "all", excludePaths: [] })).toEqual({ mode: "all" })
+    })
+
+    it("should carry excludePaths across mode matrices", () => {
+      const carried = normalizeScope({
+        mode: "path",
+        docId: "d1",
+        excludePaths: ["/docs/a"],
+      })
+      expect(carried.excludePaths).toEqual(["/docs/a"])
+      expect(normalizeScope({ ...carried, mode: "activeDoc" }).excludePaths).toEqual(["/docs/a"])
+    })
+  })
+
+  describe("scopeEquals", () => {
+    it("should treat field order and undefined holes as equivalent", () => {
+      expect(scopeEquals(
+        { mode: "path", docId: "d1", box: "b1" },
+        { box: "b1", mode: "path", docId: "d1", hpath: undefined },
+      )).toBe(true)
+      expect(scopeEquals({ mode: "activeDoc" }, { mode: "activeDoc", includeLinked: false })).toBe(true)
+    })
+
+    it("should detect real differences", () => {
+      expect(scopeEquals({ mode: "activeDoc" }, { mode: "all" })).toBe(false)
+      expect(scopeEquals({ mode: "path", docId: "d1" }, { mode: "path", docId: "d2" })).toBe(false)
+      expect(scopeEquals(
+        { mode: "notebook", box: "b1" },
+        { mode: "notebook", box: "b1", excludePaths: ["/a"] },
+      )).toBe(false)
+    })
+
+    it("should handle undefined operands", () => {
+      expect(scopeEquals(undefined, undefined)).toBe(true)
+      expect(scopeEquals(undefined, { mode: "all" })).toBe(false)
+      expect(scopeEquals({ mode: "all" }, undefined)).toBe(false)
     })
   })
 })
