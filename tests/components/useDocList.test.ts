@@ -141,4 +141,52 @@ describe("components/task-panel/scope/useDocList", () => {
     await load()
     expect(sourceTruncated.value).toBe(false)
   })
+
+  it("切换笔记本后旧请求晚返回不覆盖新列表", async () => {
+    let resolveB1!: (value: ReturnType<typeof listResult>) => void
+    mockList.mockImplementation((box: string) => {
+      if (box === "b1") {
+        return new Promise((resolve) => {
+          resolveB1 = resolve
+        })
+      }
+      return Promise.resolve(listResult([doc("d2", "/B")]))
+    })
+    const boxId = ref("b1")
+    const keyword = ref("")
+    const { docs, sourceTruncated, load } = useDocList(() => boxId.value, keyword)
+
+    const pendingB1 = load()
+    boxId.value = "b2"
+    await load()
+    resolveB1(listResult([doc("d1", "/A")], true))
+    await pendingB1
+
+    expect(docs.value.map((d) => d.id)).toEqual(["d2"])
+    expect(sourceTruncated.value).toBe(false)
+  })
+
+  it("缓存命中使在途请求过期，旧响应不回填且 loading 复位", async () => {
+    // b2 首次建立缓存
+    mockList.mockResolvedValueOnce(listResult([doc("d2", "/B")]))
+    let resolveB1!: (value: ReturnType<typeof listResult>) => void
+    mockList.mockImplementation(() => new Promise((resolve) => {
+      resolveB1 = resolve
+    }))
+    const boxId = ref("b2")
+    const keyword = ref("")
+    const { docs, loading, load } = useDocList(() => boxId.value, keyword)
+
+    await load()
+    boxId.value = "b1"
+    const pendingB1 = load()
+    expect(loading.value).toBe(true)
+    boxId.value = "b2"
+    await load() // 缓存命中：纪元推进
+    resolveB1(listResult([doc("d1", "/A")]))
+    await pendingB1
+
+    expect(docs.value.map((d) => d.id)).toEqual(["d2"])
+    expect(loading.value).toBe(false)
+  })
 })
