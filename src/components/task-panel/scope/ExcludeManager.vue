@@ -64,6 +64,7 @@
       </div>
       <div
         v-if="visibleExcludeDocs.length > 0 || (excludeDocFilter.trim() && !loadingExcludeDocs)"
+        ref="excludeListRef"
         class="tl-scope-pop__list tl-exclude-doc-list"
       >
         <button
@@ -114,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, nextTick, ref, watch } from "vue"
 import TlIcon from "@/components/_shared/TlIcon.vue"
 import { FILE_TEXT_PATH } from "@/components/_shared/icons"
 import { useDocList } from "@/components/task-panel/scope/useDocList"
@@ -143,6 +144,7 @@ const emit = defineEmits<{
 const i18n = usePlugin().i18n
 
 const excludeFilterRef = ref<HTMLInputElement | null>(null)
+const excludeListRef = ref<HTMLElement | null>(null)
 const excludeDocFilter = ref("")
 const excludeKbIndex = ref(-1)
 const excludePickBox = ref(props.notebooks[0]?.id ?? "")
@@ -181,6 +183,11 @@ watch(activeExcludeBox, () => {
   excludeKbIndex.value = -1
   loadExcludeDocs()
 }, { immediate: true })
+
+// 关键字过滤后列表收缩：重置键盘焦点，避免高亮行错位或越界
+watch(excludeDocFilter, () => {
+  excludeKbIndex.value = -1
+})
 
 watch(() => props.notebooks.length, () => {
   if (!excludePickBox.value) {
@@ -238,6 +245,11 @@ function moveExcludeKb(delta: number) {
   }
   const next = excludeKbIndex.value + delta
   excludeKbIndex.value = Math.max(0, Math.min(next, visibleExcludeDocs.value.length - 1))
+  // 与 DocPicker 对称：键盘导航后滚动定位高亮行（组件内 scoped 查询）
+  nextTick(() => {
+    const el = excludeListRef.value?.querySelector(".tl-doc-item--kb")
+    el?.scrollIntoView({ block: "nearest" })
+  })
 }
 
 function confirmExcludeKb() {

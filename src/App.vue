@@ -379,6 +379,9 @@ async function onClearHistory() {
   await saveHistory()
 }
 
+/** 在途闪烁定时器：卸载时统一清理，避免面板关闭后仍轮询脱管 DOM */
+const flashIntervals = new Set<number>()
+
 /** 目标块渲染完成后加一次性闪烁框（约 1.8s 后自动移除） */
 function flashBlock(model: any, blockId: string) {
   const protyle = model?.editor?.protyle
@@ -391,6 +394,7 @@ function flashBlock(model: any, blockId: string) {
     const el = protyle.element.querySelector(`[data-node-id="${blockId}"]`) as HTMLElement | null
     if (el) {
       window.clearInterval(timer)
+      flashIntervals.delete(timer)
       el.classList.remove("tl-jump-flash")
       // 强制回流以重启动画
       void el.offsetWidth
@@ -398,8 +402,10 @@ function flashBlock(model: any, blockId: string) {
       window.setTimeout(() => el.classList.remove("tl-jump-flash"), 1900)
     } else if (tries > 30) {
       window.clearInterval(timer)
+      flashIntervals.delete(timer)
     }
   }, 100)
+  flashIntervals.add(timer)
 }
 
 function onSwitchProtyle(event: CustomEvent<any>) {
@@ -502,6 +508,10 @@ onUnmounted(() => {
   if (markerWrites.hasScheduledFlush()) {
     void markerWrites.flush()
   }
+  for (const timer of flashIntervals) {
+    window.clearInterval(timer)
+  }
+  flashIntervals.clear()
 })
 
 function flushScopeAndStatusSave() {

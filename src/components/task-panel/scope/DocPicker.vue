@@ -23,7 +23,10 @@
       @keydown.up.prevent="moveKb(-1)"
       @keydown.enter.prevent="confirmKb"
     >
-    <div class="tl-scope-pop__list">
+    <div
+      ref="listRef"
+      class="tl-scope-pop__list"
+    >
       <button
         v-for="(doc, i) in visibleDocs"
         :key="doc.id"
@@ -90,6 +93,7 @@ const emit = defineEmits<{
 const i18n = usePlugin().i18n
 
 const filterRef = ref<HTMLInputElement | null>(null)
+const listRef = ref<HTMLElement | null>(null)
 const pickBox = ref(props.initialBoxId || props.notebooks[0]?.id || "")
 const docFilter = ref("")
 const kbIndex = ref(-1)
@@ -124,6 +128,11 @@ watch(pickBox, () => {
   loadDocs()
 }, { immediate: true })
 
+// 关键字过滤后列表收缩：重置键盘焦点，避免高亮行错位或越界
+watch(docFilter, () => {
+  kbIndex.value = -1
+})
+
 watch(() => props.initialBoxId, (newBox) => {
   if (newBox && newBox !== pickBox.value) {
     pickBox.value = newBox
@@ -147,7 +156,9 @@ function moveKb(delta: number) {
   const next = kbIndex.value + delta
   kbIndex.value = Math.max(0, Math.min(next, visibleDocs.value.length - 1))
   nextTick(() => {
-    const el = document.querySelector(".tl-doc-item--kb")
+    // 组件内 scoped 查询：范围浮层同时存在 DocPicker 与 ExcludeManager 两个列表，
+    // 全局 querySelector 会命中另一列表的高亮行导致滚动错位
+    const el = listRef.value?.querySelector(".tl-doc-item--kb")
     el?.scrollIntoView({ block: "nearest" })
   })
 }
