@@ -28,6 +28,8 @@ interface Harness {
   historyBatches: TaskHistoryItem[][]
   confirmCalls: number[]
   errors: unknown[]
+  /** 写回确认后标记已撤销的历史记录 id 批次 */
+  undoCommitted: string[][]
   reactiveCount: () => number
   /** 模拟渲染树副本（buildTaskGroups flatten 会 spread 出副本，App 收到的是副本对象） */
   renderCopy: (id: string) => MarkerWriteTaskRef
@@ -38,7 +40,10 @@ interface Harness {
 }
 
 function createHarness(
-  options: { persistImpl?: (items: { id: string, marker: string }[]) => Promise<void> } = {},
+  options: {
+    persistImpl?: (items: { id: string, marker: string }[]) => Promise<void>
+    onUndoCommitted?: (recordIds: string[]) => void
+  } = {},
 ): Harness {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
   vi.setSystemTime(BASE_TIME)
@@ -50,6 +55,7 @@ function createHarness(
   const historyBatches: TaskHistoryItem[][] = []
   const confirmCalls: number[] = []
   const errors: unknown[] = []
+  const undoCommitted: string[][] = []
   let reactiveCalls = 0
 
   const deps: MarkerWriteDeps = {
@@ -75,6 +81,10 @@ function createHarness(
     onWriteError: (err) => {
       errors.push(err)
     },
+    onUndoCommitted: (recordIds) => {
+      undoCommitted.push(recordIds)
+      options.onUndoCommitted?.(recordIds)
+    },
     scheduleConfirmRefresh: (delay) => {
       confirmCalls.push(delay)
     },
@@ -88,6 +98,7 @@ function createHarness(
     historyBatches,
     confirmCalls,
     errors,
+    undoCommitted,
     reactiveCount: () => reactiveCalls,
     renderCopy: (id) => ({ ...store.get(id)! }),
     flush: () => vi.advanceTimersByTimeAsync(350),
@@ -284,5 +295,188 @@ describe("src/state/markerWrites.ts", () => {
     expect(h.persistCalls).toEqual([[{ id: "task-1", marker: "x" }]])
     expect(h.controller.hasScheduledFlush()).toBe(false)
     expect(h.controller.pendingWriteCount).toBe(0)
+  })
+
+  it("flush 串行排水：并发调用不发起第二批写回，在途期间的新变更由循环接管", async () => {
+    const resolvers: Array<() => void> = []
+    const h = createHarness({
+      persistImpl: () => new Promise((resolve) => { resolvers.push(resolve) }),
+    })
+    h.controller.apply(h.renderCopy("task-1"), "x")
+    const flushing = vi.advanceTimersByTimeAsync(350)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.persistCalls).toHaveLength(1)
+
+    // 在途期间：卸载冲刷式的并发调用直接返回；新变更进入队列
+    await h.controller.flush()
+    h.controller.apply(h.renderCopy("task-2"), "/")
+    expect(h.persistCalls).toHaveLength(1)
+
+    resolvers[0]!()
+    await flushing
+    await vi.advanceTimersByTimeAsync(0)
+    // 排水循环继续接管第二批，无需等待新的防抖周期
+    expect(h.persistCalls).toHaveLength(2)
+    expect(h.persistCalls[1]).toEqual([{ id: "task-2", marker: "/" }])
+    resolvers[1]!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.controller.pendingWriteCount).toBe(0)
+    expect(h.confirmCalls).toHaveLength(2)
+  })
+
+  it("双失败链：回滚与历史起点以服务端确认态为准，而非未落盘的乐观态", async () => {
+    const resolvers: Array<() => void> = []
+    const rejectors: Array<(err: unknown) => void> = []
+    const h = createHarness({
+      persistImpl: () => new Promise((resolve, reject) => {
+        resolvers.push(resolve)
+        rejectors.push(reject)
+      }),
+    })
+    const copy = h.renderCopy("task-1")
+    h.controller.apply(copy, "x") // 确认态播种 " "，目标 "x"
+    const flushing1 = vi.advanceTimersByTimeAsync(350)
+    await vi.advanceTimersByTimeAsync(0)
+    h.controller.apply(copy, "/") // 在途期间 "x" → "/"（新变更保留，第一批失败时跳过回滚）
+    rejectors[0]!(new Error("boom"))
+    await flushing1
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.errors).toHaveLength(1)
+    expect(copy.marker).toBe("/")
+
+    // 第二批也失败：回滚到确认态 " "，而非从未落盘成功的 "x"
+    const flushing2 = vi.advanceTimersByTimeAsync(350)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.persistCalls).toEqual([
+      [{ id: "task-1", marker: "x" }],
+      [{ id: "task-1", marker: "/" }],
+    ])
+    rejectors[1]!(new Error("boom again"))
+    await flushing2
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(copy.marker).toBe(" ")
+    expect(copy.status).toBe("todo")
+    expect(h.store.get("task-1")!.marker).toBe(" ")
+    expect(h.historyBatches).toHaveLength(0)
+  })
+
+  it("写回在途期间的新变更：历史 from 取服务端确认态而非被污染的前台态", async () => {
+    const resolvers: Array<() => void> = []
+    const h = createHarness({
+      persistImpl: () => new Promise((resolve) => { resolvers.push(resolve) }),
+    })
+    const copy = h.renderCopy("task-1")
+    h.controller.apply(copy, "x") // 确认态播种 " "
+    const flushing1 = vi.advanceTimersByTimeAsync(350)
+    await vi.advanceTimersByTimeAsync(0)
+    h.controller.apply(copy, "!") // 在途期间 "x" → "!"，此时 rawTask 已被乐观污染为 "x"
+    resolvers[0]!()
+    await flushing1
+    await vi.advanceTimersByTimeAsync(0)
+    resolvers[1]!()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(h.persistCalls).toEqual([
+      [{ id: "task-1", marker: "x" }],
+      [{ id: "task-1", marker: "!" }],
+    ])
+    expect(h.historyBatches).toHaveLength(2)
+    expect(h.historyBatches[0][0].fromMarker).toBe(" ")
+    // 第二批的 from 是第一批落盘成功后的服务端确认态 "x"
+    expect(h.historyBatches[1][0].fromMarker).toBe("x")
+  })
+
+  it("pendingConfirm 窗口内刷新后保留 prevMarker，取消完成仍可还原自定义标记", async () => {
+    const h = createHarness()
+    const copy = h.renderCopy("task-1")
+    h.controller.apply(copy, "!")
+    await h.flush()
+    h.controller.apply(copy, "x") // prevMarker 记忆 "!"
+
+    // 模拟刷新取回索引未稳定的服务端旧数据
+    h.store.get("task-1")!.marker = "!"
+    h.store.get("task-1")!.done = false
+    h.retain()
+
+    expect(h.store.get("task-1")!.marker).toBe("x")
+    expect(h.store.get("task-1")!.done).toBe(true)
+    expect(h.store.get("task-1")!.prevMarker).toBe("!")
+  })
+
+  it("确认态快照在 TTL 过期且无待落盘变更时清理，新写回回滚到刷新后的快照", async () => {
+    const rejectors: Array<(err: unknown) => void> = []
+    const h = createHarness({
+      persistImpl: () => new Promise((_resolve, reject) => { rejectors.push(reject) }),
+    })
+    const copy = h.renderCopy("task-1")
+    h.controller.apply(copy, "x")
+    const flushing1 = vi.advanceTimersByTimeAsync(350)
+    await vi.advanceTimersByTimeAsync(0)
+    rejectors[0]!(new Error("boom"))
+    await flushing1
+    await vi.advanceTimersByTimeAsync(1)
+    expect(copy.marker).toBe(" ") // 已回滚，确认态快照仍为 " "
+
+    // 模拟刷新取回服务端最新数据（远端已改为 "/"），TTL 过期同步清理确认态
+    vi.advanceTimersByTime(6001)
+    h.store.get("task-1")!.marker = "/"
+    h.store.get("task-1")!.done = false
+    h.retain()
+
+    // 新一轮写回失败：回滚到刷新后的快照 "/"（而非首轮播种的 " "）
+    h.controller.apply(h.renderCopy("task-1"), "!")
+    const flushing2 = vi.advanceTimersByTimeAsync(350)
+    await vi.advanceTimersByTimeAsync(0)
+    rejectors[1]!(new Error("boom"))
+    await flushing2
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(h.store.get("task-1")!.marker).toBe("/")
+  })
+
+  it("撤销标记经 attachUndoRecords 关联，目标态已在服务端达成时无需写回直接确认", async () => {
+    const h = createHarness()
+    h.controller.apply(h.renderCopy("task-1"), " ") // 目标态与确认态一致
+    h.controller.attachUndoRecords("task-1", ["rec-1"])
+    await h.flush()
+
+    expect(h.persistCalls).toHaveLength(0)
+    expect(h.historyBatches).toHaveLength(0)
+    expect(h.undoCommitted).toEqual([["rec-1"]])
+  })
+
+  it("撤销写回失败不确认撤销标记，任务回滚后历史保持未撤销", async () => {
+    const h = createHarness({
+      persistImpl: async () => {
+        throw new Error("boom")
+      },
+    })
+    const copy = h.renderCopy("task-1")
+    h.controller.apply(copy, "!")
+    h.controller.attachUndoRecords("task-1", ["rec-1"])
+    await h.flush()
+
+    expect(h.errors).toHaveLength(1)
+    expect(h.undoCommitted).toHaveLength(0)
+    expect(copy.marker).toBe(" ")
+  })
+
+  it("撤销不在集合内的任务：以轻量 ref 的当前态作为服务端确认态", async () => {
+    const h = createHarness()
+    const ghost: MarkerWriteTaskRef = {
+      id: "task-9",
+      marker: "x",
+      done: true,
+      status: "done",
+      rootId: "doc-9",
+      hpath: "/Doc 9",
+      content: "Ghost",
+    }
+    h.controller.apply(ghost, " ")
+    await h.flush()
+
+    expect(h.persistCalls).toEqual([[{ id: "task-9", marker: " " }]])
+    expect(h.historyBatches[0][0]).toMatchObject({ taskId: "task-9", fromMarker: "x", toMarker: " " })
   })
 })
