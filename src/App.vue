@@ -28,6 +28,7 @@
       :custom-markers="customMarkers"
     />
     <div class="tl-body">
+      <!-- 无任何数据：加载占位 / 全屏错误占位 -->
       <div
         v-if="!collection && loading"
         class="tl-placeholder"
@@ -35,12 +36,19 @@
         {{ i18n.loading }}
       </div>
       <div
-        v-else-if="errorMessage"
+        v-else-if="!collection && errorMessage"
         class="tl-placeholder tl-placeholder--error"
       >
         {{ errorMessage }}
       </div>
       <template v-else>
+        <!-- 已有数据：刷新失败降级为顶部横幅，保留旧列表上下文 -->
+        <div
+          v-if="errorMessage"
+          class="tl-truncated tl-placeholder--error"
+        >
+          {{ errorMessage }}
+        </div>
         <div
           v-if="truncated"
           class="tl-truncated"
@@ -145,6 +153,8 @@ const truncated = ref(false)
 const historyList = ref<TaskHistoryItem[]>([])
 /** 当前文档档解析出的文档 id（用于 switch-protyle 变更检测与范围摘要回显） */
 const resolvedDocId = ref<string>("")
+/** 汇总条数上限镜像：plugin.config 非响应式，设置修改经 onConfigUpdated 同步到此处 */
+const limit = ref(plugin.config.limit)
 
 async function saveHistory() {
   await plugin.saveData(HISTORY_STORAGE_NAME, historyList.value).catch(() => {})
@@ -180,7 +190,7 @@ const customMarkers = computed(() =>
 )
 
 const truncatedText = computed(() =>
-  (i18n.truncated || "").replace("${n}", String(plugin.config.limit)),
+  (i18n.truncated || "").replace("${n}", String(limit.value)),
 )
 
 /** 范围枚举层（子文档/链接文档）命中上限的提示文案 */
@@ -239,7 +249,11 @@ const markerWrites = new MarkerWriteController({
   },
 })
 
+/** 请求纪元：并发刷新（范围防抖/手动/切换文档/落盘确认）只有最新一次允许写状态 */
+let refreshSeq = 0
+
 async function refresh() {
+  const seq = ++refreshSeq
   loading.value = true
   errorMessage.value = ""
   try {
@@ -249,19 +263,29 @@ async function refresh() {
       sel.docId = getActiveEditor()?.protyle?.block?.rootID || undefined
       resolvedDocId.value = sel.docId ?? ""
     }
-    collection.value = await collectTasks(sel, plugin.config.limit)
-    truncated.value = collection.value.truncated
+    const result = await collectTasks(sel, limit.value)
+    // 纪元守卫：过期响应直接丢弃（旧范围数据不得覆盖新范围，loading 归最新请求管）
+    if (seq !== refreshSeq) {
+      return
+    }
+    collection.value = result
+    truncated.value = result.truncated
     // 索引延迟窗口保护：刷新后短时保留刚写回的勾选状态与尚未落盘的前台修改
-    markerWrites.retainOnRefresh(collection.value.tasks)
+    markerWrites.retainOnRefresh(result.tasks)
     // 注意：refresh 内严禁写插件存储——每次写盘都会触发内核存储变更广播，
     // 极易与面板刷新形成自激励循环（范围持久化仅在 scope watch 中防抖执行）
   } catch (error: any) {
+    if (seq !== refreshSeq) {
+      return
+    }
     errorMessage.value = (i18n.queryFailed || "Query failed: ${msg}").replace(
       "${msg}",
       error?.message ?? String(error),
     )
   } finally {
-    loading.value = false
+    if (seq === refreshSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -402,6 +426,7 @@ onMounted(async () => {
   sortTodoFirst.value = Boolean(plugin.config.sortTodoFirst)
   countUnfinished.value = Boolean(plugin.config.countUnfinished)
   clickStatusMenu.value = Boolean(plugin.config.clickStatusMenu)
+  limit.value = plugin.config.limit
   favorites.value = Array.isArray(plugin.config.favorites) ? [...plugin.config.favorites] : []
   const savedHistory = await plugin.loadData(HISTORY_STORAGE_NAME).catch(() => null)
   historyList.value = sanitizeHistory(savedHistory)
@@ -413,8 +438,9 @@ onMounted(async () => {
   } catch {
     notebooks.value = []
   }
+  // 范围初始化/校准的赋值会触发 scope watch 的防抖刷新（100ms），不再显式 refresh：
+  // 避免启动阶段多个 collectTasks 并发在途（过期响应可能覆盖新范围）
   await validateAndCalibrateScope()
-  refresh()
 })
 
 onUnmounted(() => {
@@ -518,6 +544,11 @@ watch(scope, () => {
 watch(statusFilter, () => {
   scheduleScopeAndStatusSave(600)
 }, { deep: true })
+
+// 汇总上限改动：重新读库（与范围刷新共用同一防抖计时，启动期赋值自动合并为单次刷新）
+watch(limit, () => {
+  scheduleRefresh(100)
+})
 
 // 视图状态（标题层级开关 / 折叠态 / 文档排序）改动：防抖持久化。几个 ref 均以整体替换
 // 方式更新（折叠态每次生成新 Set），plain watch 即可感知

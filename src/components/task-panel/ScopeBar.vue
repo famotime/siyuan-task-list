@@ -312,13 +312,21 @@ function selectSort(mode: DocSortMode) {
 // ---------- 摘要 chip ----------
 
 const activeDocName = ref("")
+/** 标题回填纪元：快速切换文档时旧请求不得回填 */
+let docTitleSeq = 0
 
 watch(() => props.resolvedDocId, async (id) => {
   if (props.modelValue.mode !== "activeDoc" || !id) {
+    docTitleSeq++
     activeDocName.value = ""
     return
   }
-  activeDocName.value = await fetchDocTitleById(id)
+  const seq = ++docTitleSeq
+  const title = await fetchDocTitleById(id)
+  if (seq !== docTitleSeq) {
+    return
+  }
+  activeDocName.value = title
 }, { immediate: true })
 
 const chipMain = computed(() => {
