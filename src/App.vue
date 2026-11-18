@@ -240,6 +240,14 @@ const markerWrites = new MarkerWriteController({
     void saveHistory()
   },
   onWriteError: () => pushErrMsg(i18n.toggleFailed || "Failed to write back", 4000),
+  // 撤销关联的历史记录在写回确认后标记：落盘失败时任务回滚、历史保持未撤销，两者始终一致
+  onUndoCommitted: (recordIds) => {
+    for (const recordId of recordIds) {
+      historyList.value = markHistoryUndone(historyList.value, recordId)
+    }
+    pushMsg(i18n.undoSuccess || "已还原任务状态", 3000)
+    void saveHistory()
+  },
   // 落盘成功：在内核索引稳定后做一次确认刷新
   scheduleConfirmRefresh: (delay) => {
     clearTimeout(confirmTimer)
@@ -355,9 +363,9 @@ async function onUndoHistory(item: TaskHistoryItem) {
       content: item.content,
     }
     onUpdateMarker(taskRef, item.fromMarker)
-    historyList.value = markHistoryUndone(historyList.value, item.id)
-    await saveHistory()
-    pushMsg(i18n.undoSuccess || "已还原任务状态", 3000)
+    // 「已撤销」标记与成功提示移至写回确认回调（onUndoCommitted）：
+    // 落盘失败时任务回滚且历史保持未撤销，避免乐观提交与回滚不一致
+    markerWrites.attachUndoRecords(item.taskId, [item.id])
   } catch (err: any) {
     pushErrMsg(
       `${i18n.undoFailed || "还原任务状态失败"}: ${err?.message ?? String(err)}`,
