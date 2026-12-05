@@ -49,5 +49,13 @@ describe("src/utils/text.ts", () => {
         "&lt;Hello&gt; <mark class=\"tl-highlight\">world</mark>",
       )
     })
+
+    it("should ignore empty or inverted reference ranges", () => {
+      expect(highlightText("Hello world", "world", "tl-highlight", [
+        { start: 2, end: 2 },
+        { start: 4, end: 1 },
+        { start: 6, end: 11 },
+      ])).toBe('Hello <mark class="tl-highlight"><span class="tl-block-ref">world</span></mark>')
+    })
   })
 })

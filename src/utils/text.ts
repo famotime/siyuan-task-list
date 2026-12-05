@@ -15,6 +15,9 @@ function renderTextRange(text: string, start: number, end: number, referenceRang
   let result = ""
   let cursor = start
   for (const range of referenceRanges) {
+    if (range.end <= range.start) {
+      continue
+    }
     if (range.end <= cursor) {
       continue
     }
@@ -23,6 +26,9 @@ function renderTextRange(text: string, start: number, end: number, referenceRang
     }
     const from = Math.max(cursor, range.start)
     const to = Math.min(end, range.end)
+    if (to <= from) {
+      continue
+    }
     result += escapeHtml(text.slice(cursor, from))
     result += `<span class="tl-block-ref">${escapeHtml(text.slice(from, to))}</span>`
     cursor = to

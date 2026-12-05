@@ -28,7 +28,10 @@ describe("resolveTaskContents", () => {
     const texts = ids.map((id) => `阅读 ((${id}))`)
     texts.push(`再次 ((${ids[0]}))，((${ids[0]} "自定义锚文本"))`)
     expect(await resolveTexts(texts)).toEqual([
-      "阅读 块名称", "阅读 父任务 & 首段", "阅读 文档标题", "再次 块名称，自定义锚文本",
+      "阅读 块名称",
+      "阅读 父任务 & 首段",
+      "阅读 文档标题",
+      "再次 块名称，自定义锚文本",
     ])
     expect(sql).toHaveBeenCalledTimes(1)
     expect(vi.mocked(sql).mock.calls[0][0]).toContain(`'${ids[0]}','${ids[1]}','${ids[2]}'`)

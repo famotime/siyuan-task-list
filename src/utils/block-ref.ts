@@ -29,13 +29,14 @@ function markdownLiteralEnd(text: string, pos: number): number | null {
     return null
   }
   const fence = /^`+/.exec(text.slice(pos))![0]
-  let next = pos + fence.length
-  while ((next = text.indexOf("`", next)) !== -1) {
+  let next = text.indexOf("`", pos + fence.length)
+  while (next !== -1) {
     const run = /^`+/.exec(text.slice(next))![0]
     next += run.length
     if (run.length === fence.length) {
       return next
     }
+    next = text.indexOf("`", next)
   }
   return pos + fence.length
 }
@@ -87,7 +88,7 @@ export function parseBlockReferences(text: string): BlockReference[] {
           id: match[1],
           text: anchor === undefined
             ? undefined
-            : decodeHtmlEntities(anchor.replace(/\\([!-/:-@[-`{-~])/g, "$1")),
+            : decodeHtmlEntities(anchor.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1")),
           start: pos,
           end: pos + match[0].length,
         })
