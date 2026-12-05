@@ -38,8 +38,8 @@
       ref="sortBtnRef"
       type="button"
       class="tl-icon-btn ariaLabel"
-      :class="{ 'tl-icon-btn--active': sortOpen }"
-      :aria-label="i18n.docSort || '文档排序'"
+      :class="{ 'tl-icon-btn--active': sortOpen || hasTimeFilter }"
+      :aria-label="sortBtnAriaLabel"
       @click="sortOpen = !sortOpen"
     >
       <TlIcon path="m3 16 4 4 4-4M7 20V4M11 4h10M11 8h7M11 12h4" />
@@ -98,6 +98,25 @@
           <span class="tl-sort-menu__text">{{ opt.text }}</span>
           <TlIcon
             v-if="(docSort || 'updated-desc') === opt.value"
+            path="M20 6 9 17l-5-5"
+            class="tl-sort-menu__check"
+          />
+        </button>
+        <div class="tl-sort-menu__divider" />
+        <div class="tl-sort-menu__label">
+          {{ i18n.timeFilterLabel || "时间范围" }}
+        </div>
+        <button
+          v-for="opt in timeOptions"
+          :key="opt.value"
+          type="button"
+          class="tl-sort-menu__item"
+          :class="{ 'tl-sort-menu__item--active': activeTimeFilter === opt.value }"
+          @click="selectTimeFilter(opt.value)"
+        >
+          <span class="tl-sort-menu__text">{{ opt.text }}</span>
+          <TlIcon
+            v-if="activeTimeFilter === opt.value"
             path="M20 6 9 17l-5-5"
             class="tl-sort-menu__check"
           />
@@ -250,6 +269,7 @@ import type {
   ScopeSelection,
   StatusFilter,
   TaskHistoryItem,
+  TaskTimeFilter,
 } from "@/data/types"
 import type { FavoriteMatchState } from "@/utils/favorite"
 import { usePlugin } from "@/main"
@@ -264,6 +284,7 @@ const props = defineProps<{
   showHeadings?: boolean
   headingLevels?: number[]
   docSort?: DocSortMode
+  timeFilter?: TaskTimeFilter
   loading?: boolean
   history?: TaskHistoryItem[]
 }>()
@@ -271,6 +292,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: ScopeSelection]
   'update:docSort': [value: DocSortMode]
+  'update:timeFilter': [value: TaskTimeFilter]
   "refresh": []
   'toggle-favorite': []
   'apply-favorite': [fav: PathFavorite]
@@ -304,8 +326,32 @@ const sortOptions = computed(() => [
   { value: "title-desc" as const, text: i18n.sortTitleDesc || "文件名：倒序 (Z→A)" },
 ])
 
+const timeOptions = computed(() => [
+  { value: "all" as const, text: i18n.timeFilterAll || "不限时间" },
+  { value: "today" as const, text: i18n.timeFilterToday || "当天" },
+  { value: "3d" as const, text: i18n.timeFilter3d || "近 3 天" },
+  { value: "7d" as const, text: i18n.timeFilter7d || "近 7 天" },
+  { value: "30d" as const, text: i18n.timeFilter30d || "近 30 天" },
+])
+
+const activeTimeFilter = computed<TaskTimeFilter>(() => props.timeFilter || "all")
+const hasTimeFilter = computed(() => activeTimeFilter.value !== "all")
+const sortBtnAriaLabel = computed(() => {
+  const base = i18n.docSort || "文档排序"
+  if (!hasTimeFilter.value) {
+    return base
+  }
+  const label = timeOptions.value.find((opt) => opt.value === activeTimeFilter.value)?.text
+  return label ? `${base} · ${label}` : base
+})
+
 function selectSort(mode: DocSortMode) {
   emit("update:docSort", mode)
+  sortOpen.value = false
+}
+
+function selectTimeFilter(filter: TaskTimeFilter) {
+  emit("update:timeFilter", filter)
   sortOpen.value = false
 }
 

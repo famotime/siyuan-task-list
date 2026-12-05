@@ -485,6 +485,110 @@ describe("src/data/tasks.ts", () => {
       expect(filterTasksByKeyword(tasks, "📄阅读")).toHaveLength(1)
       expect(filterTasksByKeyword(tasks, "data-type")).toHaveLength(0)
     })
+
+    it("completes bidirectional parent-child context in matched docs when timeFilter is active", async () => {
+      const now = new Date(2026, 11, 6, 12, 0, 0)
+      vi.mocked(api.lsNotebooks).mockResolvedValue({
+        notebooks: [{ id: "nb-1", name: "Notebook 1", closed: false }],
+      } as any)
+
+      vi.mocked(api.sqlWithMeta).mockResolvedValue({
+        rows: [
+          {
+            id: "c-hit",
+            parent_id: "list-c",
+            root_id: "doc-1",
+            box: "nb-1",
+            path: "/doc-1.sy",
+            hpath: "/MyDoc",
+            content: "Today child",
+            markdown: "- [ ] Today child",
+            created: "20261206080000",
+            updated: "20261206080000",
+          },
+        ],
+        truncated: false,
+        limit: 2000,
+      })
+
+      vi.mocked(api.sql).mockImplementation(async (stmt) => {
+        if (stmt.includes("type='i' AND subtype='t'")) {
+          return [
+            {
+              id: "p-old",
+              parent_id: "list-p",
+              root_id: "doc-1",
+              box: "nb-1",
+              path: "/doc-1.sy",
+              hpath: "/MyDoc",
+              content: "Old parent",
+              markdown: "- [ ] Old parent",
+              created: "20261101100000",
+              updated: "20261101100000",
+            },
+            {
+              id: "c-hit",
+              parent_id: "list-c",
+              root_id: "doc-1",
+              box: "nb-1",
+              path: "/doc-1.sy",
+              hpath: "/MyDoc",
+              content: "Today child",
+              markdown: "- [ ] Today child",
+              created: "20261206080000",
+              updated: "20261206080000",
+            },
+            {
+              id: "g-old",
+              parent_id: "list-g",
+              root_id: "doc-1",
+              box: "nb-1",
+              path: "/doc-1.sy",
+              hpath: "/MyDoc",
+              content: "Old grandchild",
+              markdown: "- [ ] Old grandchild",
+              created: "20261102100000",
+              updated: "20261102100000",
+            },
+            {
+              id: "s-old",
+              parent_id: "list-c",
+              root_id: "doc-1",
+              box: "nb-1",
+              path: "/doc-1.sy",
+              hpath: "/MyDoc",
+              content: "Old sibling",
+              markdown: "- [ ] Old sibling",
+              created: "20261103100000",
+              updated: "20261103100000",
+            },
+          ]
+        }
+        return []
+      })
+
+      vi.mocked(heading.resolveHeadingPaths).mockResolvedValue({
+        docHeadings: new Map(),
+        pathByParentId: new Map([
+          ["list-p", { path: [], nearestId: null }],
+          ["list-c", { path: [], nearestId: null }],
+          ["list-g", { path: [], nearestId: null }],
+        ]),
+        parentBlockIdByListId: new Map([
+          ["list-c", "p-old"],
+          ["list-g", "c-hit"],
+        ]),
+      })
+      vi.mocked(order.resolveDocBlockOrders).mockResolvedValue(new Map())
+
+      const result = await collectTasks({ mode: "all" }, 2000, {
+        timeFilter: "today",
+        timeField: "updated",
+        now,
+      })
+
+      expect(result.tasks.map((t) => t.id)).toEqual(["c-hit", "p-old", "g-old"])
+    })
   })
 
   describe("sortDocEntries", () => {

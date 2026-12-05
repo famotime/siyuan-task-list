@@ -201,5 +201,15 @@ describe("src/config.ts", () => {
       expect(sanitizeConfig({ docSort: "unknown-sort" }).docSort).toBe("updated-desc")
       expect(sanitizeConfig({ docSort: 123 as any }).docSort).toBe("updated-desc")
     })
+
+    it("should sanitize timeFilter and fallback to all when invalid", () => {
+      expect(sanitizeConfig({ timeFilter: "today" }).timeFilter).toBe("today")
+      expect(sanitizeConfig({ timeFilter: "3d" }).timeFilter).toBe("3d")
+      expect(sanitizeConfig({ timeFilter: "7d" }).timeFilter).toBe("7d")
+      expect(sanitizeConfig({ timeFilter: "30d" }).timeFilter).toBe("30d")
+      expect(sanitizeConfig({ timeFilter: "all" }).timeFilter).toBe("all")
+      expect(sanitizeConfig({ timeFilter: "90d" as any }).timeFilter).toBe("all")
+      expect(sanitizeConfig({ timeFilter: 42 as any }).timeFilter).toBe("all")
+    })
   })
 })

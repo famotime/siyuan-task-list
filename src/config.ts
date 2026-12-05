@@ -3,6 +3,7 @@
  */
 import { ALL_TASK_STATUSES } from "@/data/status"
 import { normalizeScope } from "@/data/scope"
+import { TASK_TIME_FILTERS } from "@/data/time"
 import type {
   DocSortMode,
   PathFavorite,
@@ -10,6 +11,7 @@ import type {
   StatusFilter,
   StatusFilterConfig,
   TaskStatus,
+  TaskTimeFilter,
 } from "@/data/types"
 
 export const STORAGE_NAME = "config.json"
@@ -37,6 +39,8 @@ export interface TaskListConfig {
   clickStatusMenu: boolean
   /** 文档排序规则（更新时间/创建时间/文件名 的正序或倒序） */
   docSort: DocSortMode
+  /** 任务时间范围筛选（不限/当天/近3天/近7天/近30天） */
+  timeFilter: TaskTimeFilter
   /** 常用路径与筛选条件收藏项（最多10项） */
   favorites: PathFavorite[]
 }
@@ -52,6 +56,7 @@ export const DEFAULT_CONFIG: Readonly<TaskListConfig> = Object.freeze({
   countUnfinished: false,
   clickStatusMenu: false,
   docSort: "updated-desc",
+  timeFilter: "all",
   favorites: [],
 })
 
@@ -199,6 +204,13 @@ export function sanitizeConfig(
     result.docSort = saved.docSort as DocSortMode
   } else {
     result.docSort = base.docSort ?? "updated-desc"
+  }
+
+  const VALID_TIME_FILTERS: ReadonlySet<string> = new Set(TASK_TIME_FILTERS)
+  if (typeof saved.timeFilter === "string" && VALID_TIME_FILTERS.has(saved.timeFilter)) {
+    result.timeFilter = saved.timeFilter as TaskTimeFilter
+  } else {
+    result.timeFilter = base.timeFilter ?? "all"
   }
 
   if (Array.isArray(saved.favorites)) {

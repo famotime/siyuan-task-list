@@ -184,6 +184,19 @@
   color: var(--b3-theme-primary);
 }
 
+.tl-sort-menu__divider {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--b3-border-color);
+}
+
+.tl-sort-menu__label {
+  padding: 2px 10px 4px;
+  font-size: 11px;
+  color: var(--b3-theme-on-surface-light);
+  user-select: none;
+}
+
 .tl-chip {
   display: inline-flex;
   align-items: center;

@@ -25,6 +25,12 @@ export type DocSortMode =
   | "title-asc"
   | "title-desc"
 
+/** 任务时间范围筛选（不限 / 当天 / 近 3 天 / 近 7 天 / 近 30 天） */
+export type TaskTimeFilter = "all" | "today" | "3d" | "7d" | "30d"
+
+/** 时间筛选字段维度（任务块更新时间或创建时间） */
+export type TaskTimeField = "updated" | "created"
+
 /** 文档根块（.sy）基础元数据（用于排序） */
 export interface DocMeta {
   id: string
@@ -70,6 +76,7 @@ export interface TaskItem {
   parentId: string
   /** 直接父任务项 id（若当前任务为嵌套子任务）；顶级任务项为 null */
   parentTaskId?: string | null
+  created?: string
   updated: string
   /** 从文档级到最近父标题的标题路径（不含文档自身） */
   headingPath: HeadingNode[]

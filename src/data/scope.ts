@@ -9,11 +9,14 @@
  * - 查询必须显式 LIMIT（否则内核按 search.limit=64 截断）
  */
 import { sql, sqlWithMeta } from "@/api"
+import { getTimeFilterCutoff } from "@/data/time"
 import { chunk, esc, inList } from "@/utils/sql"
 import type {
   DocEntry,
   ScopeMode,
   ScopeSelection,
+  TaskTimeField,
+  TaskTimeFilter,
 } from "@/data/types"
 
 /**
@@ -25,7 +28,7 @@ function subdocPrefix(path: string): string {
   return `${path.replace(/\.sy$/, "")}/`
 }
 
-export const TASK_QUERY_COLUMNS = "id, parent_id, root_id, box, path, hpath, content, markdown, updated"
+export const TASK_QUERY_COLUMNS = "id, parent_id, root_id, box, path, hpath, content, markdown, created, updated"
 
 /** 范围枚举与文档列表查询的行数上限（显式外层 LIMIT；语句自带 LIMIT 时内核 truncated 恒为 false，需按行数启发式感知截断） */
 export const SCOPE_DOC_CAP = 2000
@@ -39,6 +42,12 @@ export interface ScopeContext {
   limit: number
   /** 笔记本列表（用于解析以笔记本名开头的排除路径） */
   notebooks?: { id: string, name: string }[]
+  /** 任务时间范围筛选（非 "all" 时下推到 SQL 主查询） */
+  timeFilter?: TaskTimeFilter
+  /** 时间筛选匹配字段（"updated" | "created"） */
+  timeField?: TaskTimeField
+  /** 可选基准时间（供测试注入） */
+  now?: Date
 }
 
 export interface TaskQueryBuild {
@@ -174,11 +183,20 @@ export async function buildTaskQuery(ctx: ScopeContext): Promise<TaskQueryBuild>
     }
   }
 
+  const timeCutoff = ctx.timeFilter && ctx.timeFilter !== "all"
+    ? getTimeFilterCutoff(ctx.timeFilter, ctx.now)
+    : null
+  const timeColumn = ctx.timeField === "created" ? "created" : "updated"
+  if (timeCutoff) {
+    predicate += ` AND ${timeColumn} >= '${esc(timeCutoff)}'`
+  }
+  const orderBy = timeCutoff ? `${timeColumn} DESC, root_id` : "root_id, updated"
+
   return {
     stmt: (
       `SELECT ${TASK_QUERY_COLUMNS} FROM blocks ` +
       `WHERE type='i' AND subtype='t' AND ${predicate} ` +
-      `ORDER BY root_id, updated LIMIT ${limit}`
+      `ORDER BY ${orderBy} LIMIT ${limit}`
     ),
     scopeNotices,
   }
@@ -383,12 +401,33 @@ export interface TaskRow {
   hpath: string
   content: string
   markdown: string
+  created?: string
   updated: string
 }
 
 export async function queryTaskRows(stmt: string): Promise<{ rows: TaskRow[], truncated: boolean }> {
   const { rows, truncated } = await sqlWithMeta<TaskRow>(stmt)
   return { rows, truncated }
+}
+
+/** 按命中文档 id 批量拉取这些文档内的全部任务行，用于补齐父子任务双向保留所需的祖先/后代上下文 */
+export async function fetchTaskRowsByDocIds(docIds: string[], limit: number): Promise<TaskRow[]> {
+  if (docIds.length === 0) {
+    return []
+  }
+  const safeLimit = Math.max(limit, SCOPE_DOC_CAP)
+  const chunks = chunk(docIds)
+  const results = await Promise.all(
+    chunks.map(async (ids) => {
+      const rows = await sql(
+        `SELECT ${TASK_QUERY_COLUMNS} FROM blocks ` +
+        `WHERE type='i' AND subtype='t' AND root_id IN (${inList(ids)}) ` +
+        `ORDER BY root_id, updated LIMIT ${safeLimit}`,
+      )
+      return (rows ?? []) as TaskRow[]
+    }),
+  )
+  return results.flat()
 }
 
 /** 文档选择器：按 hpath 拉取笔记本内文档（拉全量构建树，上限 SCOPE_DOC_CAP） */

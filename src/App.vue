@@ -3,6 +3,7 @@
     <ScopeBar
       v-model="scope"
       v-model:doc-sort="docSort"
+      v-model:time-filter="timeFilter"
       :loading="loading"
       :notebooks="notebooks"
       :resolved-doc-id="resolvedDocId"
@@ -115,6 +116,7 @@ import {
 import { normalizeExcludePaths, fetchDocBlockInfo, normalizeScope, scopeEquals, type ScopeNoticeCode } from "@/data/scope"
 import { addHistoryRecord, markHistoryUndone, sanitizeHistory } from "@/data/history"
 import { extractCustomMarkers, statusFiltersEqual } from "@/data/status"
+import { resolveTaskTimeField } from "@/data/time"
 import { MarkerWriteController, type MarkerWriteTaskRef } from "@/state/markerWrites"
 import { createDefaultDocFavorite, isFavoriteMatching, arraysEqual } from "@/utils/favorite"
 import { collectGroupKeySet, collectGroupKeys } from "@/utils/tree"
@@ -132,6 +134,7 @@ import type {
   TaskGroup,
   TaskHistoryItem,
   TaskItem,
+  TaskTimeFilter,
 } from "@/data/types"
 import { HISTORY_STORAGE_NAME } from "@/config"
 import { usePlugin } from "@/main"
@@ -170,6 +173,7 @@ const sortTodoFirst = ref(plugin.config.sortTodoFirst ?? false)
 const countUnfinished = ref(plugin.config.countUnfinished ?? false)
 const clickStatusMenu = ref(plugin.config.clickStatusMenu ?? false)
 const docSort = ref<DocSortMode>(plugin.config.docSort ?? "updated-desc")
+const timeFilter = ref<TaskTimeFilter>(plugin.config.timeFilter ?? "all")
 
 const groups = computed<TaskGroup[]>(() => {
   if (!collection.value) {
@@ -272,7 +276,10 @@ async function refresh() {
       sel.docId = getActiveEditor()?.protyle?.block?.rootID || undefined
       resolvedDocId.value = sel.docId ?? ""
     }
-    const result = await collectTasks(sel, limit.value)
+    const result = await collectTasks(sel, limit.value, {
+      timeFilter: timeFilter.value,
+      timeField: resolveTaskTimeField(docSort.value),
+    })
     // 纪元守卫：过期响应直接丢弃（旧范围数据不得覆盖新范围，loading 归最新请求管）
     if (seq !== refreshSeq) {
       return
@@ -281,8 +288,10 @@ async function refresh() {
     truncated.value = result.truncated
     // 索引延迟窗口保护：刷新后短时保留刚写回的勾选状态与尚未落盘的前台修改
     markerWrites.retainOnRefresh(result.tasks)
-    // 折叠键修剪：文档/笔记本不再产生分组时移除其折叠 key，防止 config.json 无限累积
-    pruneFoldedKeys()
+    // 折叠键修剪：仅在全量时间范围下修剪，避免临时启用时间筛选时误删旧分组折叠记忆
+    if (timeFilter.value === "all") {
+      pruneFoldedKeys()
+    }
     // 注意：refresh 内严禁写插件存储——每次写盘都会触发内核存储变更广播，
     // 极易与面板刷新形成自激励循环（范围持久化仅在 scope watch 中防抖执行）
   } catch (error: any) {
@@ -491,6 +500,9 @@ onMounted(async () => {
     if ((cfg.docSort ?? "updated-desc") !== docSort.value) {
       docSort.value = cfg.docSort ?? "updated-desc"
     }
+    if ((cfg.timeFilter ?? "all") !== timeFilter.value) {
+      timeFilter.value = cfg.timeFilter ?? "all"
+    }
     if (JSON.stringify(Array.isArray(cfg.favorites) ? cfg.favorites : []) !== JSON.stringify(favorites.value)) {
       favorites.value = Array.isArray(cfg.favorites) ? [...cfg.favorites] : []
     }
@@ -507,6 +519,8 @@ onMounted(async () => {
   sortTodoFirst.value = Boolean(plugin.config.sortTodoFirst)
   countUnfinished.value = Boolean(plugin.config.countUnfinished)
   clickStatusMenu.value = Boolean(plugin.config.clickStatusMenu)
+  docSort.value = plugin.config.docSort ?? "updated-desc"
+  timeFilter.value = plugin.config.timeFilter ?? "all"
   limit.value = plugin.config.limit
   favorites.value = Array.isArray(plugin.config.favorites) ? [...plugin.config.favorites] : []
   const savedHistory = await plugin.loadData(HISTORY_STORAGE_NAME).catch(() => null)
@@ -573,6 +587,7 @@ function flushViewSave() {
   plugin.config.headingLevels = [...headingLevels.value]
   plugin.config.foldedKeys = [...folded.value]
   plugin.config.docSort = docSort.value
+  plugin.config.timeFilter = timeFilter.value
   plugin.saveConfig()
 }
 
@@ -638,9 +653,19 @@ watch(keyword, () => {
   }, 200)
 })
 
-// 视图状态（标题层级开关 / 折叠态 / 文档排序）改动：防抖持久化。几个 ref 均以整体替换
+// 时间筛选或启用状态下的创建/更新时间维度切换时重新查库（"all" 状态下切排序仅重排内存）
+const effectiveTimeQueryKey = computed(() =>
+  timeFilter.value === "all"
+    ? "all"
+    : `${timeFilter.value}:${resolveTaskTimeField(docSort.value)}`,
+)
+watch(effectiveTimeQueryKey, () => {
+  scheduleRefresh(100)
+})
+
+// 视图状态（标题层级开关 / 折叠态 / 文档排序 / 时间筛选）改动：防抖持久化。几个 ref 均以整体替换
 // 方式更新（折叠态每次生成新 Set），plain watch 即可感知
-watch([showHeadings, headingLevels, folded, docSort], () => {
+watch([showHeadings, headingLevels, folded, docSort, timeFilter], () => {
   clearTimeout(viewSaveTimer)
   viewSaveTimer = setTimeout(() => {
     flushViewSave()

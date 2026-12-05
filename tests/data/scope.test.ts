@@ -5,6 +5,7 @@ import {
   excludeFullPath,
   fetchDocBlockInfo,
   fetchDocTitleById,
+  fetchTaskRowsByDocIds,
   normalizeExcludePaths,
   normalizeScope,
   parseExcludePath,
@@ -297,6 +298,45 @@ describe("src/data/scope.ts", () => {
         limit: 100,
       })
       expect(scopeNotices).toEqual(["linkedTruncated"])
+    })
+
+    it("should push timeFilter cutoff into SQL using updated or created column", async () => {
+      const now = new Date(2026, 11, 6, 12, 0, 0)
+      const { stmt: updatedStmt } = await buildTaskQuery({
+        selection: { mode: "all" },
+        limit: 2000,
+        timeFilter: "7d",
+        timeField: "updated",
+        now,
+      })
+      expect(updatedStmt).toContain("AND updated >= '20261130000000'")
+      expect(updatedStmt).toContain("ORDER BY updated DESC, root_id LIMIT 2000")
+
+      const { stmt: createdStmt } = await buildTaskQuery({
+        selection: { mode: "notebook", box: "b1" },
+        limit: 500,
+        timeFilter: "today",
+        timeField: "created",
+        now,
+      })
+      expect(createdStmt).toContain("box='b1'")
+      expect(createdStmt).toContain("AND created >= '20261206000000'")
+      expect(createdStmt).toContain("ORDER BY created DESC, root_id LIMIT 500")
+    })
+  })
+
+  describe("fetchTaskRowsByDocIds", () => {
+    it("should return empty without querying when docIds is empty", async () => {
+      expect(await fetchTaskRowsByDocIds([], 2000)).toEqual([])
+      expect(api.sql).not.toHaveBeenCalled()
+    })
+
+    it("should query task rows for matched docs with explicit LIMIT", async () => {
+      vi.mocked(api.sql).mockResolvedValue([{ id: "t-old", root_id: "d1" }])
+      const rows = await fetchTaskRowsByDocIds(["d1"], 500)
+      expect(rows).toEqual([{ id: "t-old", root_id: "d1" }])
+      expect(api.sql).toHaveBeenCalledWith(expect.stringContaining("root_id IN ('d1')"))
+      expect(api.sql).toHaveBeenCalledWith(expect.stringContaining("LIMIT 2000"))
     })
   })
 

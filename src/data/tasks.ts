@@ -7,7 +7,8 @@ import { resolveTaskContents } from "@/data/block-ref"
 import { splitHpath } from "@/data/hpath"
 import { resolveHeadingPaths } from "@/data/heading"
 import { resolveDocBlockOrders } from "@/data/order"
-import { buildTaskQuery, queryTaskRows, type ScopeNoticeCode } from "@/data/scope"
+import { buildTaskQuery, fetchTaskRowsByDocIds, queryTaskRows, type ScopeNoticeCode, type TaskRow } from "@/data/scope"
+import { filterTasksByTime } from "@/data/time"
 import {
   computeTaskStatusCounts,
   isTaskDone,
@@ -25,6 +26,8 @@ import type {
   TaskListGroup,
   StatusFilter,
   TaskStatusCounts,
+  TaskTimeField,
+  TaskTimeFilter,
 } from "@/data/types"
 import { chunk, inList } from "@/utils/sql"
 import { normalizeKeyword } from "@/utils/text"
@@ -68,8 +71,21 @@ export async function resolveDocMetas(docIds: string[]): Promise<Map<string, Doc
   return result
 }
 
+export interface CollectTasksOptions {
+  timeFilter?: TaskTimeFilter
+  timeField?: TaskTimeField
+  now?: Date
+}
+
 /** 汇集任务：一次完整的取数周期 */
-export async function collectTasks(sel: ScopeSelection, limit: number): Promise<TaskCollection> {
+export async function collectTasks(
+  sel: ScopeSelection,
+  limit: number,
+  opts: CollectTasksOptions = {},
+): Promise<TaskCollection> {
+  const timeFilter = opts.timeFilter ?? "all"
+  const timeField = opts.timeField ?? "updated"
+
   const rawNotebooks: { id: string, name: string }[] = []
   const notebookNames = new Map<string, string>()
   try {
@@ -84,8 +100,33 @@ export async function collectTasks(sel: ScopeSelection, limit: number): Promise<
     // 笔记本名获取失败时用 id 兜底展示
   }
 
-  const { stmt, scopeNotices } = await buildTaskQuery({ selection: sel, limit, notebooks: rawNotebooks })
-  const { rows, truncated } = await queryTaskRows(stmt)
+  const { stmt, scopeNotices } = await buildTaskQuery({
+    selection: sel,
+    limit,
+    notebooks: rawNotebooks,
+    timeFilter,
+    timeField,
+    now: opts.now,
+  })
+  const { rows: matchedRows, truncated } = await queryTaskRows(stmt)
+
+  let rows: TaskRow[] = matchedRows
+  if (timeFilter !== "all" && matchedRows.length > 0) {
+    const matchedDocIds = [...new Set(matchedRows.map((row) => row.root_id))]
+    const contextRows = await fetchTaskRowsByDocIds(matchedDocIds, limit)
+    if (contextRows.length > 0) {
+      const merged = new Map<string, TaskRow>()
+      for (const row of matchedRows) {
+        merged.set(row.id, row)
+      }
+      for (const row of contextRows) {
+        if (!merged.has(row.id)) {
+          merged.set(row.id, row)
+        }
+      }
+      rows = [...merged.values()]
+    }
+  }
 
   const docIds = [...new Set(rows.map((row) => row.root_id))]
   // 同一列表块的任务必属同一文档
@@ -104,7 +145,7 @@ export async function collectTasks(sel: ScopeSelection, limit: number): Promise<
     resolveTaskContents(rows.map((row, i) => (parsedLines[i]?.text ?? row.content ?? "").trim())),
   ])
 
-  const tasks: TaskItem[] = rows.map((row, i) => {
+  const rawTasks: TaskItem[] = rows.map((row, i) => {
     const parsed = parsedLines[i]
     const marker = parsed?.marker ?? " "
     const resolved = headingRes.pathByParentId.get(row.parent_id)
@@ -125,6 +166,7 @@ export async function collectTasks(sel: ScopeSelection, limit: number): Promise<
       hpath: row.hpath,
       parentId: row.parent_id,
       parentTaskId,
+      created: row.created ?? "",
       updated: row.updated,
       headingPath: resolved?.path ?? [],
       headingId: resolved?.nearestId ?? null,
@@ -132,9 +174,13 @@ export async function collectTasks(sel: ScopeSelection, limit: number): Promise<
     }
   })
 
+  const tasks = timeFilter !== "all"
+    ? filterTasksByTime(rawTasks, timeFilter, timeField, opts.now)
+    : rawTasks
+
   return {
     tasks,
-    truncated: truncated || tasks.length >= limit,
+    truncated: truncated || matchedRows.length >= limit,
     scopeNotices,
     notebookNames,
     docMetas,
