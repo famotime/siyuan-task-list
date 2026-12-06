@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TD
     A["1. 完成特性开发与测试"] --> B["2. 撰写 CHANGELOG.md 对应版本更新日志"]
-    B --> C["3. 执行 pnpm run release 或手动推送 v* Tag"]
+    B --> C["3. 选择发布方式：pnpm run release / release:draft / 手动触发"]
     C --> D{"GitHub Actions: Release Plugin"}
     D --> E["检出代码与缓存配置 (pnpm v10 + Node 20)"]
     E --> F["质量门禁: pnpm run typecheck"]
@@ -19,18 +19,19 @@ flowchart TD
     G --> H["解析日志: extract-changelog.mjs 提取对应段落"]
     H --> I{"匹配成功?"}
     I -- 否: 缺少对应日志 --> J["❌ CI 构建报错阻断 (Fail-fast)"]
-    I -- 是: 提取成功 --> K["识别发布类型 (正式 / Prerelease)"]
-    K --> L["创建 GitHub Release 并上传 package.zip / plugin.json"]
-    L --> M["思源集市 (Bazaar) 自动同步或用户下载更新"]
+    I -- 是: 提取成功 --> K["识别发布类型 (正式 / Prerelease / Draft)"]
+    K --> L["创建 GitHub Release (或 Draft 草稿) 并上传附件"]
+    L -- 正式发布 / 人工审核后 Publish --> M["思源集市 (Bazaar) 自动同步或用户下载更新"]
 ```
 
 ### 核心特性
 1. **严格版本对齐与质量门禁**：在生成发布包前强制执行 `pnpm run typecheck`，避免带病发布。
-2. **自动提取更新日志**：根据触发的 Tag 标签（如 `v0.1.0`），自动从 [CHANGELOG.md](../CHANGELOG.md) 中切片提取该版本正文，作为 GitHub Release 的 Release Notes。
-3. **缺失阻断（Fail-fast）保障**：若未在 [CHANGELOG.md](../CHANGELOG.md) 中撰写对应版本日志，流水线会主动报错阻断，防止空日志或不规范日志流入生产。
-4. **智能预发布识别**：标签中包含 `-alpha`、`-beta`、`-rc` 时自动标识为预发布（Prerelease），常规语义化版本号自动标记为正式 Release。
-5. **完整附件上传**：自动打包上传 `package.zip`（供思源集市及用户下载安装）与 `plugin.json`（供元信息探测）。
-6. **单一权威包管理器保障**：全面统一切换至 `pnpm`（通过 `pnpm-lock.yaml` 锁定），移除遗留的 `package-lock.json`，并通过 `preinstall` 钩子拦截误用 `npm`，从根源杜绝依赖版本漂移。
+2. **支持草稿预审与人工发布**：支持通过 `--draft`、`pnpm run release:draft` 或 GitHub Actions `workflow_dispatch` 生成草稿 Release（不提前打 Tag），验收附件后再点击 **Publish release** 正式发布。
+3. **自动提取更新日志**：根据目标版本（如 `v0.1.0`），自动从 [CHANGELOG.md](../CHANGELOG.md) 中切片提取该版本正文，作为 GitHub Release 的 Release Notes。
+4. **缺失阻断（Fail-fast）保障**：若未在 [CHANGELOG.md](../CHANGELOG.md) 中撰写对应版本日志，流水线会主动报错阻断，防止空日志或不规范日志流入生产。
+5. **智能预发布识别**：标签中包含 `-alpha`、`-beta`、`-rc` 时自动标识为预发布（Prerelease），常规语义化版本号自动标记为正式 Release。
+6. **完整附件上传**：自动打包上传 `package.zip`（供思源集市及用户下载安装）与 `plugin.json`（供元信息探测）。
+7. **单一权威包管理器保障**：全面统一切换至 `pnpm`（通过 `pnpm-lock.yaml` 锁定），移除遗留的 `package-lock.json`，并通过 `preinstall` 钩子拦截误用 `npm`，从根源杜绝依赖版本漂移。
 
 ---
 
@@ -125,11 +126,17 @@ pnpm run typecheck
 
 #### 第 3 步：运行发版脚本（CHANGELOG 驱动自动同步）
 ```bash
-# 推荐：一键发版（自动读取 CHANGELOG.md 顶部新版本，回车确认即可全自动同步）
+# 推荐：一键发版（交互确认版本号与正式/草稿发布模式）
 pnpm run release
 
-# 或免交互直发模式（直接按 CHANGELOG.md 最新版本号发布）：
+# 或免交互直发模式（直接按 CHANGELOG.md 最新版本号打 Tag 正式发布）：
 pnpm run release:changelog
+
+# 或草稿发布模式（不打 Tag，推送代码并触发 GitHub Actions 生成 Draft Release，审核后再手工发布）：
+pnpm run release:draft
+# 也可为任意发版命令附加 --draft 参数，例如：
+pnpm run release -- --draft
+pnpm run release:patch -- --draft
 
 # 传统模式（手动指定递增级别）：
 pnpm run release:patch  # 适合 Bug 修复，版本号 +0.0.1
@@ -138,13 +145,16 @@ pnpm run release:major  # 适合大版本重构，版本号 +1.0.0
 ```
 
 脚本将自动执行以下保护与操作：
-1. **自动感知与同步版本号**：脚本优先从 `CHANGELOG.md` 顶部解析最新版本号（如 `0.0.2`），回车确认后**自动同步更新 [plugin.json](../plugin.json) 和 [package.json](../package.json) 中的 `version` 字段**，实现以 CHANGELOG 为单一数据源（Single Source of Truth）。
+1. **自动感知与同步版本号**：脚本优先从 `CHANGELOG.md` 顶部解析最新版本号（如 `0.0.2`），确认后**自动同步更新 [plugin.json](../plugin.json) 和 [package.json](../package.json) 中的 `version` 字段**，实现以 CHANGELOG 为单一数据源（Single Source of Truth）。
 2. **自动预检 CHANGELOG**：若检测到 `CHANGELOG.md` 中尚未撰写该版本的日志，脚本会立即弹出黄色警告并提示是否取消，防止推送后 CI 报错。
-3. **规范提交代码**：自动生成符合规范的提交信息（例如 `chore(release): 升级版本至 v0.0.2`），并将 `plugin.json`、`package.json` 及 `CHANGELOG.md` 一并提交。
-4. **创建并推送 Tag**：自动在当前 Commit 上打上 `v0.0.2` 标签并推送到 GitHub 远程仓库（`git push origin v0.0.2`）。
+3. **规范提交代码**：自动生成符合规范的提交信息（例如 `chore(release): 升级版本至 v0.0.2`），并将 `plugin.json`、`package.json` 及 `CHANGELOG.md` 一并提交推送。
+4. **分流发布动作**：
+   - **正式发布（默认）**：自动在当前 Commit 上打上 `v0.0.2` 标签并推送到 GitHub 远程仓库（`git push origin v0.0.2`），直接发布 Release。
+   - **草稿发布（`--draft` / `release:draft` / 交互选 2）**：**跳过本地打 Tag**，改为调用 GitHub CLI（`gh workflow run release.yml`）在云端触发 `workflow_dispatch` 构建草稿 Release（需本机已登录 `gh`，否则脚本会给出网页端 **Run workflow** 操作指引）。
 
-#### 第 4 步：前往 GitHub 确认 Release 结果
-Tag 推送后，GitHub Actions 工作流将自动触发。访问仓库的 **Actions** 标签页，片刻后即可在 **Releases** 页面看到带有完整更新日志和附件的发布版本。
+#### 第 4 步：前往 GitHub 确认（或审核发布）Release 结果
+- **正式发布**：Tag 推送后，GitHub Actions 工作流将自动触发。访问仓库的 **Actions** 标签页，片刻后即可在 **Releases** 页面看到带有完整更新日志和附件的发布版本。
+- **草稿发布**：在 **Releases** 页面找到带 **Draft** 标识的草稿，核对日志并可下载 `package.zip` 本地实机验收；确认无误后点击 **Edit → Publish release**，GitHub 此时才会正式创建 `vX.Y.Z` Tag 并对外发布（若需返工修改，直接删除草稿即可，不残留作废 Tag）。
 
 ---
 
@@ -187,6 +197,17 @@ on:
   push:
     tags:
       - "v*" # 仅匹配以 v 开头的版本 Tag（如 v1.0.0）
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "目标版本号（如 v1.0.0 或 1.0.0）"
+        required: true
+        type: string
+      draft:
+        description: "是否仅发布为草稿（Draft，需在 GitHub 审核后手工发布）"
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: write # 必须声明写权限，用于在 GitHub 创建 Release 与上传附件
@@ -200,6 +221,33 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW=$(echo "${{ inputs.version }}" | xargs)
+            TAG="v${RAW#v}"
+            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+              echo "❌ 无效的版本号格式: $RAW (示例: v1.0.0 或 1.0.0)"
+              exit 1
+            fi
+            IS_DRAFT="${{ inputs.draft }}"
+          else
+            TAG="${{ github.ref_name }}"
+            IS_DRAFT="false"
+          fi
+
+          if [[ "$TAG" =~ -(alpha|beta|rc) ]]; then
+            IS_PRE="true"
+          else
+            IS_PRE="false"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "is_draft=$IS_DRAFT" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -224,26 +272,17 @@ jobs:
       - name: Extract Release Notes from CHANGELOG.md
         id: extract_notes
         run: |
-          node scripts/extract-changelog.mjs "${{ github.ref_name }}" --out RELEASE_NOTES.md
-
-      - name: Determine Prerelease
-        id: check_prerelease
-        shell: bash
-        run: |
-          TAG="${{ github.ref_name }}"
-          if [[ "$TAG" =~ -(alpha|beta|rc) ]]; then
-            echo "is_prerelease=true" >> $GITHUB_OUTPUT
-          else
-            echo "is_prerelease=false" >> $GITHUB_OUTPUT
-          fi
+          node scripts/extract-changelog.mjs "${{ steps.meta.outputs.tag }}" --out RELEASE_NOTES.md
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: Release ${{ github.ref_name }}
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Release ${{ steps.meta.outputs.tag }}
           body_path: RELEASE_NOTES.md
-          prerelease: ${{ steps.check_prerelease.outputs.is_prerelease == 'true' }}
-          draft: false
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          draft: ${{ steps.meta.outputs.is_draft == 'true' }}
           files: |
             package.zip
             plugin.json
