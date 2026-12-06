@@ -44,13 +44,15 @@ const SETTING_ITEMS: readonly SettingItemMeta[] = [
   { key: "limit", type: "number", titleKey: "settingsLimit", titleFallback: "Aggregation limit", descKey: "settingsLimitDesc" },
 ]
 
-const CUSTOM_ICON_SVG = `<symbol id="iconTaskList" viewBox="0 0 1024 1024">
-  <rect x="96" y="160" width="288" height="288" rx="48" fill="none" stroke="currentColor" stroke-width="72"/>
-  <path fill="none" stroke="currentColor" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" d="M176 304l64 64 128-128"/>
-  <rect x="512" y="216" width="416" height="80" rx="16" fill="none" stroke="currentColor" stroke-width="72"/>
-  <rect x="96" y="576" width="288" height="288" rx="48" fill="none" stroke="currentColor" stroke-width="72"/>
-  <path fill="none" stroke="currentColor" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" d="M176 720l64 64 128-128"/>
-  <rect x="512" y="632" width="416" height="80" rx="16" fill="none" stroke="currentColor" stroke-width="72"/>
+const CUSTOM_ICON_SVG = `<symbol id="iconTaskList" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="0.833" stroke-linecap="round" stroke-linejoin="round">
+  <g>
+    <rect x="2" y="3.25" width="3.5" height="3.5" rx="0.8"/>
+    <path d="M2 11.25 L3.5 12.75 L6 10"/>
+    <line x1="8.25" y1="3.25" x2="13.75" y2="3.25"/>
+    <line x1="8.25" y1="6.375" x2="11.75" y2="6.375"/>
+    <line x1="8.25" y1="9.625" x2="13.75" y2="9.625"/>
+    <line x1="8.25" y1="12.75" x2="11.75" y2="12.75"/>
+  </g>
 </symbol>`
 
 export default class TaskListPlugin extends Plugin {
